@@ -16,57 +16,20 @@
 
         <div class="main-card card mb-3">
             <div class="card-body">
-                <x-seragam.filter-bar
-                    :action="route('admin.seragam.supplier.index')"
-                    search-placeholder="Cari kode, nama supplier, penanggung jawab, atau telepon..."
-                />
-
-                <div class="table-responsive">
-                    <table class="mb-0 table table-hover table-striped">
-                        <thead>
-                            <tr>
-                                <th style="width: 5%;">No</th>
-                                <th>Kode</th>
-                                <th>Nama Supplier</th>
-                                <th>Penanggung Jawab</th>
-                                <th>Telepon</th>
-                                <th>Alamat</th>
-                                <th class="text-center">Barang</th>
-                                <th style="width: 15%; text-align: center;">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @forelse ($suppliers as $index => $item)
-                                <tr>
-                                    <td>{{ ($suppliers->firstItem() ?? 1) + $index }}</td>
-                                    <td><strong>{{ $item->id }}</strong></td>
-                                    <td>{{ $item->nama_supplier }}</td>
-                                    <td>{{ $item->penanggung_jawab ?: '-' }}</td>
-                                    <td>{{ $item->telepon ?: '-' }}</td>
-                                    <td>{{ $item->alamat }}</td>
-                                    <td class="text-center">
-                                        <span class="badge badge-info">{{ $item->barangs_count ?? 0 }}</span>
-                                    </td>
-                                    <td class="text-center">
-                                        <x-seragam.resource-actions
-                                            :model="$item"
-                                            :edit-route="route('admin.seragam.supplier.edit', $item)"
-                                            :destroy-route="route('admin.seragam.supplier.destroy', $item)"
-                                        />
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="8" class="text-center text-muted py-4">
-                                        <i class="fa fa-info-circle mr-1"></i> Belum ada data supplier seragam.
-                                    </td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
-
-                <x-seragam.pagination-info :paginator="$suppliers" />
+                <table class="mb-0 table table-hover table-striped" id="supplierTable">
+                    <thead>
+                        <tr>
+                            <th style="width: 5%;" class="text-center">No</th>
+                            <th>Kode</th>
+                            <th>Nama Supplier</th>
+                            <th>Penanggung Jawab</th>
+                            <th>Telepon</th>
+                            <th>Alamat</th>
+                            <th class="text-center">Barang</th>
+                            <th style="width: 15%; text-align: center;">Aksi</th>
+                        </tr>
+                    </thead>
+                </table>
             </div>
         </div>
     </div>
@@ -74,5 +37,21 @@
 
 @section('js')
     <x-seragam.action-dropdown-script />
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            window.initSeragamDataTable('#supplierTable', {
+                ajaxUrl: @js(route('admin.seragam.supplier.data')),
+                columns: [
+                    { data: 'DT_RowIndex', orderable: false, searchable: false, className: 'text-center' },
+                    { data: 'id', name: 'id' },
+                    { data: 'nama_supplier', name: 'nama_supplier' },
+                    { data: 'penanggung_jawab', name: 'penanggung_jawab' },
+                    { data: 'telepon', name: 'telepon' },
+                    { data: 'alamat', name: 'alamat' },
+                    { data: 'barangs_count', name: 'barangs_count', className: 'text-center' },
+                    { data: 'aksi', orderable: false, searchable: false, className: 'text-center' },
+                ],
+            });
+        });
+    </script>
 @endsection
-

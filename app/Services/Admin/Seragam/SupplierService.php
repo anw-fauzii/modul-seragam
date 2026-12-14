@@ -4,7 +4,9 @@ namespace App\Services\Admin\Seragam;
 
 use App\Models\Admin\Seragam\Supplier;
 use App\Support\SeragamCodeGenerator;
+use App\Support\SeragamHtml;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class SupplierService extends BaseSeragamService
@@ -14,15 +16,58 @@ class SupplierService extends BaseSeragamService
      */
     public function paginate(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
-        $search = $this->extractSearch($filters);
-
-        $query = Supplier::query()->withCount('barangs');
-        $this->applySearch($query, $search, ['id', 'nama_supplier', 'penanggung_jawab', 'telepon', 'alamat']);
-
-        return $query
+        return $this->buildIndexQuery($filters)
             ->orderBy('nama_supplier')
             ->paginate($perPage)
             ->withQueryString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     * @return array{draw: int, recordsTotal: int, recordsFiltered: int, data: array<int, array<string, mixed>>}
+     */
+    public function dataTable(array $params): array
+    {
+        return $this->buildDataTableResponse(
+            $this->buildIndexQuery($params),
+            static fn (): int => Supplier::query()->count(),
+            $params,
+            [
+                'id' => 'id',
+                'nama_supplier' => 'nama_supplier',
+                'penanggung_jawab' => 'penanggung_jawab',
+                'telepon' => 'telepon',
+                'alamat' => 'alamat',
+                'barangs_count' => 'barangs_count',
+            ],
+            static fn (Builder $q): Builder => $q->orderBy('nama_supplier'),
+            static fn (Supplier $item): array => [
+                'id' => '<strong>'.e($item->id).'</strong>',
+                'nama_supplier' => e($item->nama_supplier),
+                'penanggung_jawab' => e($item->penanggung_jawab ?: '-'),
+                'telepon' => e($item->telepon ?: '-'),
+                'alamat' => e($item->alamat),
+                'barangs_count' => SeragamHtml::badge((string) ($item->barangs_count ?? 0), 'info'),
+                'aksi' => SeragamHtml::resourceActions(
+                    $item,
+                    editRoute: route('admin.seragam.supplier.edit', $item),
+                    destroyRoute: route('admin.seragam.supplier.destroy', $item),
+                ),
+            ]
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<Supplier>
+     */
+    private function buildIndexQuery(array $filters): Builder
+    {
+        $search = $this->extractSearch($filters);
+        $query = Supplier::query()->withCount('barangs');
+        $this->applySearch($query, $search, ['id', 'nama_supplier', 'penanggung_jawab', 'telepon', 'alamat']);
+
+        return $query;
     }
 
     /**

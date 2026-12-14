@@ -9,6 +9,7 @@
         <div class="position-relative form-group">
             <label for="barang_ukuran_id">Barang &amp; Ukuran <span class="text-danger">*</span></label>
             <select name="barang_ukuran_id" id="barang_ukuran_id"
+                data-searchable-select data-placeholder="Cari barang, unit, atau ukuran..."
                 class="form-select @error('barang_ukuran_id') border-red-500 @enderror">
                 <option value="">Pilih Barang &amp; Ukuran</option>
                 @foreach ($barangUkurans as $ukuran)
@@ -36,3 +37,8 @@
 
 <x-seragam.form-actions />
 
+@if ($isEdit)
+    @section('js')
+        <x-seragam.searchable-select-script />
+    @endsection
+@endif

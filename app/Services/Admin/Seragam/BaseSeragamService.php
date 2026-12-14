@@ -3,9 +3,11 @@
 namespace App\Services\Admin\Seragam;
 
 use App\Models\Admin\Seragam\BarangUkuran;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 abstract class BaseSeragamService
 {
@@ -14,7 +16,12 @@ abstract class BaseSeragamService
      */
     protected function extractSearch(array $filters): string
     {
-        return trim((string) ($filters['search'] ?? ''));
+        $search = $filters['search'] ?? '';
+        if (is_array($search)) {
+            $search = $search['value'] ?? '';
+        }
+
+        return trim((string) $search);
     }
 
     /**
@@ -39,6 +46,101 @@ abstract class BaseSeragamService
                 }
             }
         });
+    }
+
+    /**
+     * Menjalankan pagination server-side sesuai protokol jQuery DataTables (anti N+1).
+     *
+     * @param  Builder<covariant Model>|QueryBuilder  $filteredQuery
+     * @param  int|Closure(): int  $recordsTotal
+     * @param  array<string, mixed>  $params
+     * @param  array<string, string|Closure(Builder<covariant Model>|QueryBuilder, string): void>  $sortableColumns
+     * @param  Closure(Builder<covariant Model>|QueryBuilder): void  $defaultOrder
+     * @param  Closure(mixed, int): array<string, mixed>  $rowMapper
+     * @return array{draw: int, recordsTotal: int, recordsFiltered: int, data: array<int, array<string, mixed>>}
+     */
+    protected function buildDataTableResponse(
+        Builder|QueryBuilder $filteredQuery,
+        int|Closure $recordsTotal,
+        array $params,
+        array $sortableColumns,
+        Closure $defaultOrder,
+        Closure $rowMapper
+    ): array {
+        $draw = max(1, (int) ($params['draw'] ?? 1));
+        $start = max(0, (int) ($params['start'] ?? 0));
+        $rawLength = (int) ($params['length'] ?? 15);
+
+        $recordsFiltered = $this->countQueryRecords($filteredQuery);
+        $totalCount = is_callable($recordsTotal) ? (int) $recordsTotal() : (int) $recordsTotal;
+
+        $this->applyDataTableOrdering($filteredQuery, $params, $sortableColumns, $defaultOrder);
+
+        if ($rawLength > 0) {
+            $filteredQuery->skip($start)->take($rawLength);
+        }
+
+        $rows = $filteredQuery->get();
+        $data = [];
+        foreach ($rows as $offset => $row) {
+            $mapped = $rowMapper($row, $start + $offset + 1);
+            $mapped['DT_RowIndex'] = $start + $offset + 1;
+            $data[] = $mapped;
+        }
+
+        return [
+            'draw' => $draw,
+            'recordsTotal' => max($totalCount, $recordsFiltered),
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $data,
+        ];
+    }
+
+    /**
+     * Mengurutkan query berdasarkan kolom yang di-whitelist DataTables.
+     *
+     * @param  Builder<covariant Model>|QueryBuilder  $query
+     * @param  array<string, mixed>  $params
+     * @param  array<string, string|Closure(Builder<covariant Model>|QueryBuilder, string): void>  $sortableColumns
+     * @param  Closure(Builder<covariant Model>|QueryBuilder): void  $defaultOrder
+     */
+    protected function applyDataTableOrdering(
+        Builder|QueryBuilder $query,
+        array $params,
+        array $sortableColumns,
+        Closure $defaultOrder
+    ): void {
+        $orderSpec = $params['order'][0] ?? null;
+        if (is_array($orderSpec) && isset($orderSpec['column'])) {
+            $colIdx = (int) $orderSpec['column'];
+            $colKey = (string) ($params['columns'][$colIdx]['data'] ?? $params['columns'][$colIdx]['name'] ?? '');
+            $dir = strtolower((string) ($orderSpec['dir'] ?? 'asc')) === 'desc' ? 'desc' : 'asc';
+
+            if ($colKey !== '' && isset($sortableColumns[$colKey])) {
+                $target = $sortableColumns[$colKey];
+                if ($target instanceof Closure) {
+                    $target($query, $dir);
+                } else {
+                    $query->orderBy($target, $dir);
+                }
+
+                return;
+            }
+        }
+
+        $defaultOrder($query);
+    }
+
+    /**
+     * Menghitung jumlah baris untuk Eloquent Builder maupun Query Builder secara seragam.
+     *
+     * @param  Builder<covariant Model>|QueryBuilder  $query
+     */
+    protected function countQueryRecords(Builder|QueryBuilder $query): int
+    {
+        $base = $query instanceof QueryBuilder ? clone $query : (clone $query)->toBase();
+
+        return (int) $base->getCountForPagination();
     }
 
     /**

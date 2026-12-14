@@ -5,6 +5,7 @@ namespace App\Services\Admin\Seragam;
 use App\Models\Admin\Seragam\Barang;
 use App\Models\Admin\Seragam\BarangUkuran;
 use App\Models\Admin\Seragam\StokBarang;
+use App\Support\SeragamHtml;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -12,12 +13,91 @@ use Illuminate\Support\Facades\DB;
 class StokBarangService extends BaseSeragamService
 {
     /**
+     * Ringkasan KPI log mutasi stok dalam satu query agregat.
+     *
+     * @return array<string, int>
+     */
+    public function summaryStats(): array
+    {
+        $row = StokBarang::query()
+            ->selectRaw('
+                COUNT(*) as total_mutasi,
+                COALESCE(SUM(CASE WHEN stok > 0 THEN stok ELSE 0 END), 0) as total_masuk,
+                COALESCE(SUM(CASE WHEN stok < 0 THEN ABS(stok) ELSE 0 END), 0) as total_keluar
+            ')
+            ->first();
+
+        return [
+            'total_mutasi' => (int) ($row?->getAttribute('total_mutasi') ?? 0),
+            'total_masuk' => (int) ($row?->getAttribute('total_masuk') ?? 0),
+            'total_keluar' => (int) ($row?->getAttribute('total_keluar') ?? 0),
+        ];
+    }
+
+    /**
      * @param  array<string, mixed>  $filters
      */
     public function paginate(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
+        return $this->buildIndexQuery($filters)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate($perPage)
+            ->withQueryString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     * @return array{draw: int, recordsTotal: int, recordsFiltered: int, data: array<int, array<string, mixed>>}
+     */
+    public function dataTable(array $params): array
+    {
+        return $this->buildDataTableResponse(
+            $this->buildIndexQuery($params),
+            static fn (): int => StokBarang::query()->count(),
+            $params,
+            [
+                'created_at' => 'created_at',
+                'barang_ukuran_id' => 'barang_ukuran_id',
+                'perubahan' => 'stok',
+            ],
+            static fn (Builder $q): Builder => $q->orderByDesc('created_at')->orderByDesc('id'),
+            static function (StokBarang $item): array {
+                $barang = $item->barangUkuran?->barang;
+                $barangHtml = $barang
+                    ? '<a href="'.e(route('admin.seragam.barang.show', $barang)).'" class="font-weight-semibold text-slate-800 hover:text-orange-600">'.e($barang->nama_barang).'</a>'
+                    : '-';
+                $barangHtml .= ' '.SeragamHtml::badge($item->barangUkuran?->ukuran ?? '-', 'secondary');
+
+                return [
+                    'created_at' => e($item->created_at?->format('d/m/Y H:i') ?? '-'),
+                    'barang_ukuran_id' => '<strong>'.e($item->barang_ukuran_id).'</strong>',
+                    'barang_ukuran' => $barangHtml,
+                    'unit' => $barang ? SeragamHtml::statusBadge($barang->unit) : '-',
+                    'perubahan' => SeragamHtml::badge(
+                        $item->stok >= 0 ? '+'.$item->stok : (string) $item->stok,
+                        $item->stok >= 0 ? 'success' : 'danger'
+                    ),
+                    'stok_aktual' => SeragamHtml::stockPill($item->barangUkuran?->stok ?? 0),
+                    'aksi' => SeragamHtml::resourceActions(
+                        $item,
+                        editRoute: route('admin.seragam.stok-barang.edit', $item),
+                        destroyRoute: route('admin.seragam.stok-barang.destroy', $item),
+                    ),
+                ];
+            }
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<StokBarang>
+     */
+    private function buildIndexQuery(array $filters): Builder
+    {
         $search = $this->extractSearch($filters);
         $unit = trim((string) ($filters['unit'] ?? ''));
+        $jenis = trim((string) ($filters['jenis'] ?? ''));
 
         return StokBarang::query()
             ->with(['barangUkuran.barang'])
@@ -34,10 +114,8 @@ class StokBarangService extends BaseSeragamService
             ->when(in_array($unit, Barang::UNITS, true), function (Builder $query) use ($unit): void {
                 $query->whereHas('barangUkuran.barang', fn (Builder $barangQuery): Builder => $barangQuery->where('unit', $unit));
             })
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->paginate($perPage)
-            ->withQueryString();
+            ->when($jenis === 'masuk', fn (Builder $query): Builder => $query->where('stok', '>', 0))
+            ->when($jenis === 'keluar', fn (Builder $query): Builder => $query->where('stok', '<', 0));
     }
 
     /**
@@ -46,6 +124,16 @@ class StokBarangService extends BaseSeragamService
     public function formOptions(): array
     {
         return [
+            'barangs' => Barang::query()
+                ->with([
+                    'kategori',
+                    'ukurans' => static function ($query): void {
+                        $query->orderBy('ukuran');
+                    },
+                ])
+                ->orderBy('unit')
+                ->orderBy('nama_barang')
+                ->get(),
             'barangUkurans' => BarangUkuran::query()
                 ->with('barang')
                 ->orderBy('barang_id')
@@ -76,33 +164,64 @@ class StokBarangService extends BaseSeragamService
     }
 
     /**
+     * Mencatat mutasi stok banyak ukuran dalam satu transaksi atomik (anti N+1).
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    public function storeBatch(array $items): int
+    {
+        return DB::transaction(function () use ($items): int {
+            $ukuranIds = array_values(array_unique(array_column($items, 'barang_ukuran_id')));
+            $ukurans = $this->lockUkurans($ukuranIds);
+
+            $count = 0;
+            foreach ($items as $item) {
+                $ukuran = $ukurans->get($item['barang_ukuran_id']);
+                $delta = (int) $item['stok'];
+
+                if ($ukuran === null || $delta === 0) {
+                    continue;
+                }
+
+                $ukuran->stok = ($ukuran->stok ?? 0) + $delta;
+
+                StokBarang::query()->create([
+                    'barang_ukuran_id' => $ukuran->id,
+                    'stok' => $delta,
+                ]);
+                $count++;
+            }
+
+            $this->persistDirtyStocks($ukurans);
+
+            return $count;
+        });
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      */
     public function update(StokBarang $stokBarang, array $data): bool
     {
-        return DB::transaction(static function () use ($stokBarang, $data): bool {
+        return DB::transaction(function () use ($stokBarang, $data): bool {
             $oldUkuranId = $stokBarang->barang_ukuran_id;
             $newUkuranId = (string) $data['barang_ukuran_id'];
             $oldDelta = (int) $stokBarang->stok;
             $newDelta = (int) $data['stok'];
 
-            $ukurans = BarangUkuran::query()
-                ->whereIn('id', array_values(array_unique([$oldUkuranId, $newUkuranId])))
-                ->lockForUpdate()
-                ->get()
-                ->keyBy('id');
+            $ukurans = $this->lockUkurans(array_values(array_unique([$oldUkuranId, $newUkuranId])));
 
             $oldUkuran = $ukurans->get($oldUkuranId);
             if ($oldUkuran !== null) {
                 $oldUkuran->stok = ($oldUkuran->stok ?? 0) - $oldDelta;
-                $oldUkuran->save();
             }
 
             $newUkuran = $ukurans->get($newUkuranId);
             if ($newUkuran !== null) {
                 $newUkuran->stok = ($newUkuran->stok ?? 0) + $newDelta;
-                $newUkuran->save();
             }
+
+            $this->persistDirtyStocks($ukurans);
 
             return $stokBarang->update([
                 'barang_ukuran_id' => $newUkuranId,

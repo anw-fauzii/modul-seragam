@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\Seragam;
 use App\Http\Requests\Admin\Seragam\ReturRequest;
 use App\Models\Admin\Seragam\Retur;
 use App\Services\Admin\Seragam\ReturService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -17,11 +18,16 @@ class ReturController extends BaseSeragamController
         $this->configureSeragamAuthorization(Retur::class, 'retur');
     }
 
-    public function index(Request $request): View
+    public function index(): View
     {
-        return view('admin.seragam.retur.index', [
-            'returs' => $this->service->paginate($request->only(['search'])),
-        ]);
+        return view('admin.seragam.retur.index');
+    }
+
+    public function data(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Retur::class);
+
+        return response()->json($this->service->dataTable($request->all()));
     }
 
     public function create(Request $request): View

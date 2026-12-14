@@ -17,6 +17,7 @@ use App\Policies\Admin\Seragam\ReturPolicy;
 use App\Policies\Admin\Seragam\StokBarangPolicy;
 use App\Policies\Admin\Seragam\SupplierPolicy;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -47,6 +48,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Model::preventLazyLoading(! app()->isProduction());
+        Paginator::defaultView('vendor.pagination.seragam-orange');
 
         foreach (self::SERAGAM_POLICIES as $model => $policy) {
             Gate::policy($model, $policy);

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\Seragam;
 use App\Http\Requests\Admin\Seragam\KategoriRequest;
 use App\Models\Admin\Seragam\Kategori;
 use App\Services\Admin\Seragam\KategoriService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -17,11 +18,16 @@ class KategoriController extends BaseSeragamController
         $this->configureSeragamAuthorization(Kategori::class, 'kategori');
     }
 
-    public function index(Request $request): View
+    public function index(): View
     {
-        return view('admin.seragam.kategori.index', [
-            'kategoris' => $this->service->paginate($request->only(['search'])),
-        ]);
+        return view('admin.seragam.kategori.index');
+    }
+
+    public function data(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Kategori::class);
+
+        return response()->json($this->service->dataTable($request->all()));
     }
 
     public function create(): View

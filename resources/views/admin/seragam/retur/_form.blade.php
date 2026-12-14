@@ -26,7 +26,9 @@
     <div class="col-md-12">
         <div class="position-relative form-group">
             <label for="pesanan_id">Pilih Pesanan <span class="text-danger">*</span></label>
-            <select name="pesanan_id" id="pesanan_id" class="form-select @error('pesanan_id') border-red-500 @enderror">
+            <select name="pesanan_id" id="pesanan_id"
+                data-searchable-select data-placeholder="Cari invoice, nama siswa, atau kelas..."
+                class="form-select @error('pesanan_id') border-red-500 @enderror">
                 <option value="">Pilih Pesanan</option>
                 @foreach ($pesanans as $pesanan)
                     <option value="{{ $pesanan->id }}" @selected($currentPesananId === $pesanan->id)>
@@ -49,7 +51,7 @@
 
     <x-seragam.field-error name="items" />
 
-    <div class="table-responsive">
+    <div class="table-responsive" style="overflow: visible;">
         <table class="table table-hover mb-0" id="returItemsTable">
             <thead>
                 <tr>
@@ -65,6 +67,7 @@
                         <td>
                             <select name="items[{{ $idx }}][pesanan_detail_id]"
                                 data-selected="{{ $item['pesanan_detail_id'] ?? '' }}"
+                                data-searchable-select data-placeholder="Pilih Item Pesanan"
                                 class="form-select retur-detail-select @error("items.{$idx}.pesanan_detail_id") border-red-500 @enderror">
                                 <option value="">Pilih Item Pesanan</option>
                                 @foreach ($pesananCatalog[$currentPesananId] ?? [] as $detailOption)
@@ -83,6 +86,7 @@
                         </td>
                         <td>
                             <select name="items[{{ $idx }}][barang_ukuran_id]"
+                                data-searchable-select data-placeholder="Pengembalian saja (atau cari pengganti)..."
                                 class="form-select retur-replacement-select @error("items.{$idx}.barang_ukuran_id") border-red-500 @enderror">
                                 <option value="">Pengembalian saja (tanpa pengganti)</option>
                                 @foreach ($barangUkurans as $ukuran)
@@ -108,6 +112,7 @@
 <x-seragam.form-actions />
 
 @section('js')
+    <x-seragam.searchable-select-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const pesananCatalog = @js($pesananCatalog);
@@ -127,6 +132,7 @@
                     }
                     selectEl.appendChild(option);
                 });
+                selectEl.dispatchEvent(new Event('searchable-select:refresh'));
             };
 
             const reindexRows = () => {
@@ -147,13 +153,16 @@
                 const template = tbody.querySelector('.retur-item-row');
                 const clone = template.cloneNode(true);
                 const detailSelect = clone.querySelector('.retur-detail-select');
+                const replacementSelect = clone.querySelector('.retur-replacement-select');
                 populateDetailSelect(detailSelect);
                 detailSelect.value = '';
                 clone.querySelector('.retur-qty-input').value = '1';
-                clone.querySelector('.retur-replacement-select').value = '';
+                replacementSelect.value = '';
                 clone.querySelectorAll('.text-danger').forEach((el) => el.remove());
                 clone.querySelectorAll('.border-red-500').forEach((el) => el.classList.remove('border-red-500'));
                 tbody.appendChild(clone);
+                window.initSearchableSelect(detailSelect);
+                window.initSearchableSelect(replacementSelect);
                 reindexRows();
             });
 
@@ -171,4 +180,3 @@
         });
     </script>
 @endsection
-

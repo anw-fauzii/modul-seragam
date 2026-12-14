@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\Seragam;
 use App\Http\Requests\Admin\Seragam\SupplierRequest;
 use App\Models\Admin\Seragam\Supplier;
 use App\Services\Admin\Seragam\SupplierService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -17,11 +18,16 @@ class SupplierController extends BaseSeragamController
         $this->configureSeragamAuthorization(Supplier::class, 'supplier');
     }
 
-    public function index(Request $request): View
+    public function index(): View
     {
-        return view('admin.seragam.supplier.index', [
-            'suppliers' => $this->service->paginate($request->only(['search'])),
-        ]);
+        return view('admin.seragam.supplier.index');
+    }
+
+    public function data(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Supplier::class);
+
+        return response()->json($this->service->dataTable($request->all()));
     }
 
     public function create(): View

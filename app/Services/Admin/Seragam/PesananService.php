@@ -6,6 +6,7 @@ use App\Models\Admin\Seragam\BarangUkuran;
 use App\Models\Admin\Seragam\Pesanan;
 use App\Models\Admin\Seragam\PesananDetail;
 use App\Support\SeragamCodeGenerator;
+use App\Support\SeragamHtml;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -19,6 +20,64 @@ class PesananService extends BaseSeragamService
      */
     public function paginate(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
+        return $this->buildIndexQuery($filters)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate($perPage)
+            ->withQueryString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     * @return array{draw: int, recordsTotal: int, recordsFiltered: int, data: array<int, array<string, mixed>>}
+     */
+    public function dataTable(array $params): array
+    {
+        return $this->buildDataTableResponse(
+            $this->buildIndexQuery($params),
+            static fn (): int => Pesanan::query()->count(),
+            $params,
+            [
+                'id' => 'id',
+                'nama_siswa' => 'nama_siswa',
+                'nama_pemesan' => 'nama_pemesan',
+                'kelas' => 'kelas',
+                'details_count' => 'details_count',
+                'total_harga' => 'total_harga',
+                'status' => 'status',
+            ],
+            static fn (Builder $q): Builder => $q->orderByDesc('created_at')->orderByDesc('id'),
+            static function (Pesanan $item): array {
+                $showUrl = route('admin.seragam.pesanan.show', $item);
+                $invoiceHtml = '<a href="'.e($showUrl).'" class="font-weight-bold text-slate-800 hover:text-orange-600">'.e($item->id).'</a>'
+                    .'<div class="small text-muted">'.e($item->created_at?->format('d/m/Y H:i') ?? '-').'</div>';
+
+                return [
+                    'id' => $invoiceHtml,
+                    'nama_siswa' => e($item->nama_siswa),
+                    'nama_pemesan' => e($item->nama_pemesan),
+                    'kelas' => e($item->kelas),
+                    'details_count' => SeragamHtml::badge((string) ($item->details_count ?? 0).' item', 'secondary'),
+                    'total_harga' => '<strong>'.e(SeragamHtml::rupiah($item->total_harga)).'</strong>',
+                    'status' => SeragamHtml::statusBadge($item->status),
+                    'petugas' => e($item->user?->name ?? '-'),
+                    'aksi' => SeragamHtml::resourceActions(
+                        $item,
+                        showRoute: $showUrl,
+                        editRoute: route('admin.seragam.pesanan.edit', $item),
+                        destroyRoute: route('admin.seragam.pesanan.destroy', $item),
+                    ),
+                ];
+            }
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<Pesanan>
+     */
+    private function buildIndexQuery(array $filters): Builder
+    {
         $search = $this->extractSearch($filters);
         $status = trim((string) ($filters['status'] ?? ''));
 
@@ -29,11 +88,7 @@ class PesananService extends BaseSeragamService
         $this->applySearch($query, $search, ['id', 'nama_siswa', 'nama_pemesan', 'kelas']);
 
         return $query
-            ->when(in_array($status, Pesanan::STATUSES, true), fn (Builder $q): Builder => $q->where('status', $status))
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->paginate($perPage)
-            ->withQueryString();
+            ->when(in_array($status, Pesanan::STATUSES, true), fn (Builder $q): Builder => $q->where('status', $status));
     }
 
     public function loadDetail(Pesanan $pesanan): Pesanan

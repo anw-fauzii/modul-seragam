@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\Seragam;
 use App\Http\Requests\Admin\Seragam\PesananRequest;
 use App\Models\Admin\Seragam\Pesanan;
 use App\Services\Admin\Seragam\PesananService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -17,12 +18,18 @@ class PesananController extends BaseSeragamController
         $this->configureSeragamAuthorization(Pesanan::class, 'pesanan');
     }
 
-    public function index(Request $request): View
+    public function index(): View
     {
         return view('admin.seragam.pesanan.index', [
-            'pesanans' => $this->service->paginate($request->only(['search', 'status'])),
             'statuses' => Pesanan::STATUSES,
         ]);
+    }
+
+    public function data(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Pesanan::class);
+
+        return response()->json($this->service->dataTable($request->all()));
     }
 
     public function create(): View

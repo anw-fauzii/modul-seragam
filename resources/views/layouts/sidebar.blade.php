@@ -53,94 +53,150 @@
         </div>
 
         @php
-            $seragamMenus = [
-                'Master Seragam' => [
-                    [
-                        'label' => 'Kategori',
-                        'route' => 'admin.seragam.kategori.index',
-                        'pattern' => 'admin.seragam.kategori.*',
-                        'model' => \App\Models\Admin\Seragam\Kategori::class,
-                        'icon' => 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z',
-                    ],
-                    [
-                        'label' => 'Supplier',
-                        'route' => 'admin.seragam.supplier.index',
-                        'pattern' => 'admin.seragam.supplier.*',
-                        'model' => \App\Models\Admin\Seragam\Supplier::class,
-                        'icon' => 'M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z',
-                    ],
-                    [
-                        'label' => 'Data Barang',
-                        'route' => 'admin.seragam.barang.index',
-                        'pattern' => 'admin.seragam.barang.*',
-                        'model' => \App\Models\Admin\Seragam\Barang::class,
-                        'icon' => 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4',
-                    ],
-                    [
-                        'label' => 'Ukuran & Harga',
-                        'route' => 'admin.seragam.barang-ukuran.index',
-                        'pattern' => 'admin.seragam.barang-ukuran.*',
-                        'model' => \App\Models\Admin\Seragam\BarangUkuran::class,
-                        'icon' => 'M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01',
+            $seragamGroups = [
+                [
+                    'id' => 'submenu-seragam-master',
+                    'label' => 'Master Data',
+                    'icon' => 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4',
+                    'children' => [
+                        [
+                            'label' => 'Kategori',
+                            'route' => 'admin.seragam.kategori.index',
+                            'pattern' => 'admin.seragam.kategori.*',
+                            'model' => \App\Models\Admin\Seragam\Kategori::class,
+                        ],
+                        [
+                            'label' => 'Supplier',
+                            'route' => 'admin.seragam.supplier.index',
+                            'pattern' => 'admin.seragam.supplier.*',
+                            'model' => \App\Models\Admin\Seragam\Supplier::class,
+                        ],
+                        [
+                            'label' => 'Data Barang',
+                            'route' => 'admin.seragam.barang.index',
+                            'pattern' => 'admin.seragam.barang.*',
+                            'model' => \App\Models\Admin\Seragam\Barang::class,
+                        ],
+                        [
+                            'label' => 'Ukuran & Harga',
+                            'route' => 'admin.seragam.barang-ukuran.index',
+                            'pattern' => 'admin.seragam.barang-ukuran.*',
+                            'model' => \App\Models\Admin\Seragam\BarangUkuran::class,
+                        ],
                     ],
                 ],
-                'Transaksi Seragam' => [
-                    [
-                        'label' => 'Mutasi Stok',
-                        'route' => 'admin.seragam.stok-barang.index',
-                        'pattern' => 'admin.seragam.stok-barang.*',
-                        'model' => \App\Models\Admin\Seragam\StokBarang::class,
-                        'icon' => 'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4',
-                    ],
-                    [
-                        'label' => 'Pesanan',
-                        'route' => 'admin.seragam.pesanan.index',
-                        'pattern' => 'admin.seragam.pesanan.*',
-                        'model' => \App\Models\Admin\Seragam\Pesanan::class,
-                        'icon' => 'M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z',
-                    ],
-                    [
-                        'label' => 'Retur',
-                        'route' => 'admin.seragam.retur.index',
-                        'pattern' => 'admin.seragam.retur.*',
-                        'model' => \App\Models\Admin\Seragam\Retur::class,
-                        'icon' => 'M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6',
+                [
+                    'id' => 'submenu-seragam-transaksi',
+                    'label' => 'Stok & Transaksi',
+                    'icon' => 'M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z',
+                    'children' => [
+                        [
+                            'label' => 'Mutasi Stok',
+                            'route' => 'admin.seragam.stok-barang.index',
+                            'pattern' => 'admin.seragam.stok-barang.*',
+                            'model' => \App\Models\Admin\Seragam\StokBarang::class,
+                        ],
+                        [
+                            'label' => 'Pesanan',
+                            'route' => 'admin.seragam.pesanan.index',
+                            'pattern' => 'admin.seragam.pesanan.*',
+                            'model' => \App\Models\Admin\Seragam\Pesanan::class,
+                        ],
+                        [
+                            'label' => 'Retur',
+                            'route' => 'admin.seragam.retur.index',
+                            'pattern' => 'admin.seragam.retur.*',
+                            'model' => \App\Models\Admin\Seragam\Retur::class,
+                        ],
                     ],
                 ],
             ];
+
+            $visibleGroups = collect($seragamGroups)
+                ->map(function (array $group): array {
+                    $group['children'] = collect($group['children'])
+                        ->filter(fn (array $child): bool => (bool) auth()->user()?->can('viewAny', $child['model']))
+                        ->values()
+                        ->all();
+
+                    return $group;
+                })
+                ->filter(fn (array $group): bool => $group['children'] !== []);
         @endphp
 
-        @foreach ($seragamMenus as $sectionTitle => $items)
-            @php
-                $visibleItems = collect($items)->filter(fn (array $item): bool => (bool) auth()->user()?->can('viewAny', $item['model']));
-            @endphp
-            @if ($visibleItems->isNotEmpty())
-                <div>
-                    <p class="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 menu-heading">
-                        {{ $sectionTitle }}
-                    </p>
-                    <nav class="space-y-1">
-                        @foreach ($visibleItems as $item)
-                            @php $isActive = request()->routeIs($item['pattern']); @endphp
-                            <div class="relative group/tooltip">
-                                <a href="{{ route($item['route']) }}"
-                                    class="group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ $isActive ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md shadow-orange-600/30' : 'text-slate-300 hover:text-white hover:bg-slate-800/80' }}">
-                                    <div class="flex items-center gap-3">
-                                        <svg class="h-4 w-4 shrink-0 {{ $isActive ? 'text-white' : 'text-slate-400 group-hover:text-orange-400' }}"
-                                            fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                d="{{ $item['icon'] }}" />
-                                        </svg>
-                                        <span class="menu-text">{{ $item['label'] }}</span>
-                                    </div>
-                                </a>
-                                <div class="sidebar-tooltip">{{ $item['label'] }}</div>
+        @if ($visibleGroups->isNotEmpty())
+            <div>
+                <p class="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 menu-heading">
+                    Manajemen Seragam
+                </p>
+                <nav class="space-y-1">
+                    @foreach ($visibleGroups as $group)
+                        @php
+                            $isGroupActive = collect($group['children'])
+                                ->contains(fn (array $child): bool => request()->routeIs($child['pattern']));
+                        @endphp
+
+                        <div class="has-submenu relative">
+                            <button type="button"
+                                data-sidebar-toggle="{{ $group['id'] }}"
+                                aria-expanded="{{ $isGroupActive ? 'true' : 'false' }}"
+                                class="w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ $isGroupActive ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md shadow-orange-600/30' : 'text-slate-300 hover:text-white hover:bg-slate-800/80' }}">
+                                <div class="flex items-center gap-3">
+                                    <svg class="h-4 w-4 shrink-0 {{ $isGroupActive ? 'text-white' : 'text-slate-400 group-hover:text-orange-400' }}"
+                                        fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="{{ $group['icon'] }}" />
+                                    </svg>
+                                    <span class="menu-text">{{ $group['label'] }}</span>
+                                </div>
+                                <svg class="h-3.5 w-3.5 shrink-0 menu-chevron transition-transform duration-200 {{ $isGroupActive ? 'rotate-180 text-white' : 'text-slate-400' }}"
+                                    fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                </svg>
+                            </button>
+
+                            <div id="{{ $group['id'] }}"
+                                class="{{ $isGroupActive ? '' : 'hidden' }} space-y-1 pl-9 pr-2 pt-1.5 pb-1">
+                                <div class="flyout-header hidden">{{ $group['label'] }}</div>
+                                @foreach ($group['children'] as $child)
+                                    @php $isChildActive = request()->routeIs($child['pattern']); @endphp
+                                    <a href="{{ route($child['route']) }}"
+                                        class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors {{ $isChildActive ? 'bg-orange-500/15 text-orange-400 font-semibold' : 'text-slate-400 hover:bg-slate-800/70 hover:text-white' }}">
+                                        <span class="h-1.5 w-1.5 rounded-full {{ $isChildActive ? 'bg-orange-400' : 'bg-slate-600' }}"></span>
+                                        <span>{{ $child['label'] }}</span>
+                                    </a>
+                                @endforeach
                             </div>
-                        @endforeach
-                    </nav>
-                </div>
-            @endif
-        @endforeach
+                        </div>
+                    @endforeach
+                </nav>
+            </div>
+        @endif
+
+        @if (auth()->user()?->can('viewAny', \App\Models\Admin\Seragam\Pesanan::class))
+            <div>
+                <p class="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 menu-heading">
+                    Laporan &amp; Analitik
+                </p>
+                <nav class="space-y-1">
+                    <div class="relative group/tooltip">
+                        @php $isStatActive = request()->routeIs('admin.seragam.statistik.*'); @endphp
+                        <a href="{{ route('admin.seragam.statistik.index') }}"
+                            class="group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ $isStatActive ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md shadow-orange-600/30' : 'text-slate-300 hover:text-white hover:bg-slate-800/80' }}">
+                            <div class="flex items-center gap-3">
+                                <svg class="h-4 w-4 shrink-0 {{ $isStatActive ? 'text-white' : 'text-slate-400 group-hover:text-orange-400' }}"
+                                    fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                                </svg>
+                                <span class="menu-text">Statistik &amp; Laporan</span>
+                            </div>
+                        </a>
+                        <div class="sidebar-tooltip">Statistik &amp; Laporan</div>
+                    </div>
+                </nav>
+            </div>
+        @endif
     </div>
 
     <!-- Section 2: Akun & Logout (Pinned Bottom) -->

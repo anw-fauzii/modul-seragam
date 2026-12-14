@@ -8,7 +8,15 @@ use Illuminate\Database\Eloquent\Model;
 
 abstract class BaseSeragamPolicy
 {
+    public const ROLE_SUPER_ADMIN = 'super admin';
+
     public const ROLE_BAGIAN_SERAGAM = SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM;
+
+    /** @var array<int, string> */
+    public const ALLOWED_ROLES = [
+        self::ROLE_SUPER_ADMIN,
+        self::ROLE_BAGIAN_SERAGAM,
+    ];
 
     public function viewAny(User $user): bool
     {
@@ -37,6 +45,6 @@ abstract class BaseSeragamPolicy
 
     protected function canManageSeragam(User $user): bool
     {
-        return $user->hasRole(self::ROLE_BAGIAN_SERAGAM);
+        return $user->hasAnyRole(self::ALLOWED_ROLES);
     }
 }

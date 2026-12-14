@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Http\Requests\Admin\Seragam\BarangRequest;
 use App\Http\Requests\Admin\Seragam\BarangUkuranRequest;
+use App\Http\Requests\Admin\Seragam\BatchBarangUkuranRequest;
+use App\Http\Requests\Admin\Seragam\BatchStokBarangRequest;
 use App\Http\Requests\Admin\Seragam\KategoriRequest;
 use App\Http\Requests\Admin\Seragam\PesananRequest;
 use App\Http\Requests\Admin\Seragam\ReturRequest;
@@ -32,13 +34,19 @@ use App\Services\Admin\Seragam\BarangUkuranService;
 use App\Services\Admin\Seragam\KategoriService;
 use App\Services\Admin\Seragam\PesananService;
 use App\Services\Admin\Seragam\ReturService;
+use App\Services\Admin\Seragam\SeragamStatistikService;
 use App\Services\Admin\Seragam\StokBarangService;
 use App\Services\Admin\Seragam\SupplierService;
 use App\Support\SeragamCodeGenerator;
+use App\Support\SeragamHtml;
 use Database\Seeders\SeragamRoleSeeder;
+use Illuminate\Database\ConnectionResolverInterface;
+use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
@@ -61,15 +69,29 @@ class SeragamCrudTest extends TestCase
         $this->assertFalse(Route::has('admin.master.gedung.index'));
 
         $expectedRoutes = [
+            'admin.seragam.statistik.index',
+            'admin.seragam.statistik.overview',
+            'admin.seragam.statistik.top-produk',
+            'admin.seragam.statistik.stok-kritis',
+            'admin.seragam.statistik.rekap',
             'admin.seragam.kategori.index',
+            'admin.seragam.kategori.data',
             'admin.seragam.supplier.index',
+            'admin.seragam.supplier.data',
             'admin.seragam.barang.index',
+            'admin.seragam.barang.data',
             'admin.seragam.barang.show',
+            'admin.seragam.barang.ukuran-batch',
             'admin.seragam.barang-ukuran.index',
+            'admin.seragam.barang-ukuran.data',
             'admin.seragam.stok-barang.index',
+            'admin.seragam.stok-barang.data',
+            'admin.seragam.stok-barang.batch',
             'admin.seragam.pesanan.index',
+            'admin.seragam.pesanan.data',
             'admin.seragam.pesanan.show',
             'admin.seragam.retur.index',
+            'admin.seragam.retur.data',
             'admin.seragam.retur.show',
         ];
 
@@ -78,7 +100,7 @@ class SeragamCrudTest extends TestCase
         }
     }
 
-    public function test_all_seragam_policies_are_registered_and_enforce_bagian_seragam_role(): void
+    public function test_all_seragam_policies_are_registered_and_enforce_allowed_roles(): void
     {
         $policyMap = [
             Kategori::class => KategoriPolicy::class,
@@ -90,8 +112,9 @@ class SeragamCrudTest extends TestCase
             Retur::class => ReturPolicy::class,
         ];
 
-        $authorizedUser = $this->makeMockUser(isBagianSeragam: true);
-        $unauthorizedUser = $this->makeMockUser(isBagianSeragam: false);
+        $bagianSeragamUser = $this->makeMockUser(role: SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM);
+        $superAdminUser = $this->makeMockUser(role: BaseSeragamPolicy::ROLE_SUPER_ADMIN);
+        $unauthorizedUser = $this->makeMockUser(role: null);
 
         foreach ($policyMap as $modelClass => $policyClass) {
             $policy = Gate::getPolicyFor($modelClass);
@@ -100,11 +123,13 @@ class SeragamCrudTest extends TestCase
 
             $instance = new $modelClass;
 
-            $this->assertTrue(Gate::forUser($authorizedUser)->allows('viewAny', $modelClass));
-            $this->assertTrue(Gate::forUser($authorizedUser)->allows('create', $modelClass));
-            $this->assertTrue(Gate::forUser($authorizedUser)->allows('view', $instance));
-            $this->assertTrue(Gate::forUser($authorizedUser)->allows('update', $instance));
-            $this->assertTrue(Gate::forUser($authorizedUser)->allows('delete', $instance));
+            foreach ([$bagianSeragamUser, $superAdminUser] as $authorizedUser) {
+                $this->assertTrue(Gate::forUser($authorizedUser)->allows('viewAny', $modelClass));
+                $this->assertTrue(Gate::forUser($authorizedUser)->allows('create', $modelClass));
+                $this->assertTrue(Gate::forUser($authorizedUser)->allows('view', $instance));
+                $this->assertTrue(Gate::forUser($authorizedUser)->allows('update', $instance));
+                $this->assertTrue(Gate::forUser($authorizedUser)->allows('delete', $instance));
+            }
 
             $this->assertFalse(Gate::forUser($unauthorizedUser)->allows('viewAny', $modelClass));
             $this->assertFalse(Gate::forUser($unauthorizedUser)->allows('create', $modelClass));
@@ -197,6 +222,31 @@ class SeragamCrudTest extends TestCase
         (new \ReflectionMethod($returReq, 'prepareForValidation'))->invoke($returReq);
         $this->assertNull($returReq->input('items.0.barang_ukuran_id'));
         $this->assertArrayHasKey('pesanan_id', $returReq->rules());
+
+        $batchUkuranReq = BatchBarangUkuranRequest::create('/admin/seragam/barang/PG-24090501/ukuran-batch', 'POST', [
+            'rows' => [
+                ['id' => '', 'ukuran' => '  M  ', 'harga_dasar' => 50000, 'harga_jual' => 80000, 'diskon' => '', 'stok' => ''],
+                ['id' => '', 'ukuran' => '', 'harga_dasar' => 0, 'harga_jual' => 0],
+            ],
+        ]);
+        (new \ReflectionMethod($batchUkuranReq, 'prepareForValidation'))->invoke($batchUkuranReq);
+        $this->assertCount(1, $batchUkuranReq->input('rows'));
+        $this->assertSame('M', $batchUkuranReq->input('rows.0.ukuran'));
+        $this->assertSame(0, $batchUkuranReq->input('rows.0.diskon'));
+        $this->assertSame(0, $batchUkuranReq->input('rows.0.stok'));
+        $this->assertArrayHasKey('rows.*.harga_jual', $batchUkuranReq->rules());
+
+        $batchStokReq = BatchStokBarangRequest::create('/admin/seragam/stok-barang/batch', 'POST', [
+            'barang_id' => 'PG-24090501',
+            'items' => [
+                ['barang_ukuran_id' => 'PG240905001', 'stok' => 10],
+                ['barang_ukuran_id' => 'PG240905002', 'stok' => 0],
+                ['barang_ukuran_id' => 'PG240905003', 'stok' => ''],
+            ],
+        ]);
+        (new \ReflectionMethod($batchStokReq, 'prepareForValidation'))->invoke($batchStokReq);
+        $this->assertCount(1, $batchStokReq->input('items'));
+        $this->assertSame('PG240905001', $batchStokReq->input('items.0.barang_ukuran_id'));
     }
 
     public function test_services_enforce_relational_delete_protection_using_preloaded_counts(): void
@@ -231,46 +281,147 @@ class SeragamCrudTest extends TestCase
         $this->assertTrue(Model::preventsLazyLoading());
 
         View::share('errors', new ViewErrorBag);
-        $user = $this->makeMockUser(isBagianSeragam: true);
+        $user = $this->makeMockUser(role: SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM);
         $this->be($user);
 
         [$kategori, $supplier, $barang, $ukuran, $stok, $pesanan, $retur] = $this->buildHydratedEntities($user);
 
+        $ukuranStats = [
+            'total_varian' => 1,
+            'stok_habis' => 0,
+            'stok_menipis' => 0,
+            'total_stok' => 50,
+            'nilai_aset' => 1050000,
+            'potensi_omzet' => 2500000,
+        ];
+        $stokStats = [
+            'total_mutasi' => 1,
+            'total_masuk' => 10,
+            'total_keluar' => 0,
+        ];
+        $ukuranOptions = [
+            'barangs' => collect([$barang]),
+            'kategoris' => collect([$kategori]),
+            'units' => Barang::UNITS,
+        ];
+
+        $statOverview = [
+            'period_label' => 'Semua Periode',
+            'tren_label' => 'Semua Periode',
+            'filters' => [
+                'preset' => 'all',
+                'dari' => null,
+                'sampai' => null,
+                'unit' => '',
+                'kategori_id' => '',
+                'status' => 'Selesai',
+                'periode_label' => 'Semua Periode',
+            ],
+            'kpi' => [
+                'total_pesanan' => 1,
+                'total_qty' => 2,
+                'total_omzet' => 100000,
+                'total_hpp' => 42000,
+                'total_diskon' => 0,
+                'estimasi_laba' => 58000,
+                'margin_persen' => 58.0,
+                'rata_transaksi' => 100000,
+            ],
+            'status_breakdown' => [
+                'Selesai' => ['jumlah' => 1, 'nominal' => 100000],
+                'Pending' => ['jumlah' => 0, 'nominal' => 0],
+                'Gagal' => ['jumlah' => 0, 'nominal' => 0],
+                'Retur' => ['jumlah' => 0, 'nominal' => 0],
+            ],
+            'retur' => [
+                'total_retur' => 0,
+                'total_qty_retur' => 0,
+                'total_tukar' => 0,
+                'rasio_retur' => 0.0,
+            ],
+            'stok' => [
+                'total_varian' => 1,
+                'stok_habis' => 0,
+                'stok_menipis' => 0,
+                'total_stok' => 50,
+                'nilai_aset' => 1050000,
+                'potensi_omzet' => 2500000,
+            ],
+            'chart_tren' => [
+                'granularity' => 'day',
+                'labels' => ['14/12'],
+                'omzet' => [100000],
+                'laba' => [58000],
+                'qty' => [2],
+            ],
+            'chart_unit' => [
+                'labels' => ['PG', 'TK', 'SD'],
+                'omzet' => [100000, 0, 0],
+                'qty' => [2, 0, 0],
+            ],
+        ];
+        $statOptions = [
+            'presets' => SeragamStatistikService::PRESET_LABELS,
+            'units' => Barang::UNITS,
+            'kategoris' => collect([$kategori]),
+            'statuses' => Pesanan::STATUSES,
+        ];
+        $statRekap = [
+            'kategori' => [
+                ['id' => 'KTG-240918001', 'nama' => 'Seragam', 'jumlah_barang' => 1, 'sisa_stok' => 50, 'qty_terjual' => 2, 'omzet' => 100000, 'estimasi_laba' => 58000],
+            ],
+            'supplier' => [
+                ['id' => 'SPLR-240918001', 'nama' => 'CV. Seragam', 'jumlah_barang' => 1, 'sisa_stok' => 50, 'qty_terjual' => 2, 'omzet' => 100000, 'estimasi_laba' => 58000],
+            ],
+        ];
+
         $viewsToVerify = [
-            ['admin.seragam.kategori.index', ['kategoris' => $this->paginateCollection([$kategori], 'admin.seragam.kategori.index')]],
+            ['home', ['canViewSeragam' => true, 'dashboard' => $statOverview]],
+            ['admin.seragam.statistik.index', ['overview' => $statOverview, 'rekap' => $statRekap, 'options' => $statOptions]],
+            ['admin.seragam.kategori.index', []],
             ['admin.seragam.kategori.create', []],
             ['admin.seragam.kategori.edit', ['kategori' => $kategori]],
-            ['admin.seragam.supplier.index', ['suppliers' => $this->paginateCollection([$supplier], 'admin.seragam.supplier.index')]],
+            ['admin.seragam.supplier.index', []],
             ['admin.seragam.supplier.create', []],
             ['admin.seragam.supplier.edit', ['supplier' => $supplier]],
             ['admin.seragam.barang.index', [
-                'barangs' => $this->paginateCollection([$barang], 'admin.seragam.barang.index'),
                 'options' => ['kategoris' => collect([$kategori]), 'suppliers' => collect([$supplier]), 'units' => Barang::UNITS],
             ]],
             ['admin.seragam.barang.create', ['kategoris' => collect([$kategori]), 'suppliers' => collect([$supplier]), 'units' => Barang::UNITS]],
             ['admin.seragam.barang.edit', ['barang' => $barang, 'kategoris' => collect([$kategori]), 'suppliers' => collect([$supplier]), 'units' => Barang::UNITS]],
             ['admin.seragam.barang.show', ['barang' => $barang]],
             ['admin.seragam.barang-ukuran.index', [
-                'ukurans' => $this->paginateCollection([$ukuran], 'admin.seragam.barang-ukuran.index'),
+                'viewMode' => 'matrix',
+                'stats' => $ukuranStats,
                 'units' => Barang::UNITS,
-                'options' => ['barangs' => collect([$barang])],
+                'options' => $ukuranOptions,
+            ]],
+            ['admin.seragam.barang-ukuran.index', [
+                'viewMode' => 'detail',
+                'stats' => $ukuranStats,
+                'units' => Barang::UNITS,
+                'options' => $ukuranOptions,
             ]],
             ['admin.seragam.barang-ukuran.create', ['barangs' => collect([$barang]), 'selectedBarangId' => $barang->id]],
             ['admin.seragam.barang-ukuran.edit', ['barangUkuran' => $ukuran, 'barangs' => collect([$barang])]],
             ['admin.seragam.stok-barang.index', [
-                'stokLogs' => $this->paginateCollection([$stok], 'admin.seragam.stok-barang.index'),
+                'stats' => $stokStats,
                 'units' => Barang::UNITS,
             ]],
-            ['admin.seragam.stok-barang.create', ['barangUkurans' => collect([$ukuran]), 'selectedBarangUkuranId' => $ukuran->id]],
+            ['admin.seragam.stok-barang.create', [
+                'barangs' => collect([$barang]),
+                'barangUkurans' => collect([$ukuran]),
+                'selectedBarangId' => $barang->id,
+                'selectedBarangUkuranId' => null,
+            ]],
             ['admin.seragam.stok-barang.edit', ['stokBarang' => $stok, 'barangUkurans' => collect([$ukuran])]],
             ['admin.seragam.pesanan.index', [
-                'pesanans' => $this->paginateCollection([$pesanan], 'admin.seragam.pesanan.index'),
                 'statuses' => Pesanan::STATUSES,
             ]],
             ['admin.seragam.pesanan.create', ['barangUkurans' => collect([$ukuran]), 'statuses' => Pesanan::STATUSES]],
             ['admin.seragam.pesanan.edit', ['pesanan' => $pesanan, 'barangUkurans' => collect([$ukuran]), 'statuses' => Pesanan::STATUSES]],
             ['admin.seragam.pesanan.show', ['pesanan' => $pesanan]],
-            ['admin.seragam.retur.index', ['returs' => $this->paginateCollection([$retur], 'admin.seragam.retur.index')]],
+            ['admin.seragam.retur.index', []],
             ['admin.seragam.retur.create', ['pesanans' => collect([$pesanan]), 'barangUkurans' => collect([$ukuran]), 'selectedPesananId' => $pesanan->id]],
             ['admin.seragam.retur.edit', ['retur' => $retur, 'pesanans' => collect([$pesanan]), 'barangUkurans' => collect([$ukuran])]],
             ['admin.seragam.retur.show', ['retur' => $retur]],
@@ -282,9 +433,28 @@ class SeragamCrudTest extends TestCase
         }
 
         $sidebarHtml = view('layouts.sidebar')->render();
-        $this->assertStringContainsString('Master Seragam', $sidebarHtml);
-        $this->assertStringContainsString('Transaksi Seragam', $sidebarHtml);
+        $this->assertStringContainsString('Manajemen Seragam', $sidebarHtml);
+        $this->assertStringContainsString('Master Data', $sidebarHtml);
+        $this->assertStringContainsString('Stok &amp; Transaksi', $sidebarHtml);
+        $this->assertStringContainsString('Statistik &amp; Laporan', $sidebarHtml);
+        $this->assertStringContainsString('submenu-seragam-master', $sidebarHtml);
+        $this->assertStringContainsString('submenu-seragam-transaksi', $sidebarHtml);
+        $this->assertStringContainsString('data-sidebar-toggle=', $sidebarHtml);
         $this->assertStringNotContainsString('Master Gedung', $sidebarHtml);
+
+        $this->be($this->makeMockUser(role: BaseSeragamPolicy::ROLE_SUPER_ADMIN));
+        $superAdminSidebarHtml = view('layouts.sidebar')->render();
+        $this->assertStringContainsString('Manajemen Seragam', $superAdminSidebarHtml);
+        $this->assertStringContainsString('Statistik &amp; Laporan', $superAdminSidebarHtml);
+
+        $this->be($this->makeMockUser(role: null));
+        $unauthorizedSidebarHtml = view('layouts.sidebar')->render();
+        $this->assertStringNotContainsString('Manajemen Seragam', $unauthorizedSidebarHtml);
+        $this->assertStringNotContainsString('Statistik &amp; Laporan', $unauthorizedSidebarHtml);
+        $this->assertStringContainsString('Dashboard', $unauthorizedSidebarHtml);
+
+        $unauthorizedHome = view('home', ['canViewSeragam' => false, 'dashboard' => null])->render();
+        $this->assertStringContainsString('Akses Modul Seragam Terbatas', $unauthorizedHome);
     }
 
     public function test_unauthenticated_and_non_bagian_seragam_users_are_blocked_from_seragam_routes(): void
@@ -296,22 +466,39 @@ class SeragamCrudTest extends TestCase
             config('auth.host').'/api/user' => Http::response(['id' => 2], 200),
         ]);
 
-        $nonSeragamUser = $this->makeMockUser(isBagianSeragam: false);
+        $nonSeragamUser = $this->makeMockUser(role: null);
 
         foreach ([
+            route('admin.seragam.statistik.index'),
+            route('admin.seragam.statistik.overview'),
+            route('admin.seragam.statistik.top-produk'),
+            route('admin.seragam.statistik.stok-kritis'),
+            route('admin.seragam.statistik.rekap'),
             route('admin.seragam.kategori.index'),
+            route('admin.seragam.kategori.data'),
             route('admin.seragam.supplier.index'),
+            route('admin.seragam.supplier.data'),
             route('admin.seragam.barang.index'),
+            route('admin.seragam.barang.data'),
             route('admin.seragam.barang-ukuran.index'),
+            route('admin.seragam.barang-ukuran.data'),
             route('admin.seragam.stok-barang.index'),
+            route('admin.seragam.stok-barang.data'),
             route('admin.seragam.pesanan.index'),
+            route('admin.seragam.pesanan.data'),
             route('admin.seragam.retur.index'),
+            route('admin.seragam.retur.data'),
         ] as $url) {
             $this->actingAs($nonSeragamUser)
                 ->withSession(['access_token' => 'valid-token'])
                 ->get($url)
                 ->assertForbidden();
         }
+
+        $this->actingAs($nonSeragamUser)
+            ->withSession(['access_token' => 'valid-token'])
+            ->post(route('admin.seragam.stok-barang.batch'), [])
+            ->assertForbidden();
     }
 
     public function test_authorized_bagian_seragam_user_can_access_all_module_index_routes(): void
@@ -320,19 +507,32 @@ class SeragamCrudTest extends TestCase
             config('auth.host').'/api/user' => Http::response(['id' => 1], 200),
         ]);
 
-        $user = $this->makeMockUser(isBagianSeragam: true);
+        $user = $this->makeMockUser(role: SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM);
         [$kategori, $supplier, $barang, $ukuran, $stok, $pesanan, $retur] = $this->buildHydratedEntities($user);
 
+        $dtPayload = static fn (array $rows): array => [
+            'draw' => 1,
+            'recordsTotal' => count($rows),
+            'recordsFiltered' => count($rows),
+            'data' => $rows,
+        ];
+
         $kategoriService = Mockery::mock(KategoriService::class);
-        $kategoriService->shouldReceive('paginate')->once()->andReturn($this->paginateCollection([$kategori], 'admin.seragam.kategori.index'));
+        $kategoriService->shouldReceive('dataTable')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'id' => '<strong>KTG-240918001</strong>', 'nama_kategori' => 'Seragam', 'barangs_count' => '<span class="badge badge-info">1</span>', 'aksi' => '-'],
+        ]));
         $this->app->instance(KategoriService::class, $kategoriService);
 
         $supplierService = Mockery::mock(SupplierService::class);
-        $supplierService->shouldReceive('paginate')->once()->andReturn($this->paginateCollection([$supplier], 'admin.seragam.supplier.index'));
+        $supplierService->shouldReceive('dataTable')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'id' => '<strong>SPLR-240918001</strong>', 'nama_supplier' => 'CV. Seragam', 'penanggung_jawab' => 'Pemilik', 'telepon' => '08123456789', 'alamat' => 'Garut', 'barangs_count' => '<span class="badge badge-info">1</span>', 'aksi' => '-'],
+        ]));
         $this->app->instance(SupplierService::class, $supplierService);
 
         $barangService = Mockery::mock(BarangService::class);
-        $barangService->shouldReceive('paginate')->once()->andReturn($this->paginateCollection([$barang], 'admin.seragam.barang.index'));
+        $barangService->shouldReceive('dataTable')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'id' => '<strong>PG-24090501</strong>', 'barang' => 'Topi Olahraga', 'kategori' => 'Seragam', 'supplier' => 'CV. Seragam', 'unit' => '<span class="badge badge-success">PG</span>', 'ukurans_count' => '<span class="badge badge-info">1 ukuran</span>', 'total_stok' => '<span class="badge badge-success">50</span>', 'aksi' => '-'],
+        ]));
         $barangService->shouldReceive('formOptions')->twice()->andReturn([
             'kategoris' => collect([$kategori]),
             'suppliers' => collect([$supplier]),
@@ -341,17 +541,46 @@ class SeragamCrudTest extends TestCase
         $this->app->instance(BarangService::class, $barangService);
 
         $ukuranService = Mockery::mock(BarangUkuranService::class);
-        $ukuranService->shouldReceive('paginate')->once()->andReturn($this->paginateCollection([$ukuran], 'admin.seragam.barang-ukuran.index'));
-        $ukuranService->shouldReceive('formOptions')->twice()->andReturn(['barangs' => collect([$barang])]);
+        $ukuranService->shouldReceive('summaryStats')->twice()->andReturn([
+            'total_varian' => 1,
+            'stok_habis' => 0,
+            'stok_menipis' => 0,
+            'total_stok' => 50,
+            'nilai_aset' => 1050000,
+            'potensi_omzet' => 2500000,
+        ]);
+        $ukuranService->shouldReceive('dataTableMatrix')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'barang' => 'Topi Olahraga', 'unit' => '<span class="badge badge-success">PG</span>', 'harga_margin' => 'Rp 50.000', 'matriks_ukuran' => 'S: 50', 'total_stok' => '50', 'aksi' => '-'],
+        ]));
+        $ukuranService->shouldReceive('dataTableDetail')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'id' => '<strong>PG240905001</strong>', 'barang' => 'Topi Olahraga', 'unit' => '<span class="badge badge-success">PG</span>', 'ukuran' => 'S', 'harga_dasar' => 'Rp 21.000', 'harga_jual' => 'Rp 50.000', 'diskon' => 'Rp 0', 'harga_bersih' => 'Rp 50.000', 'margin' => 'Rp 29.000', 'stok' => '<span class="badge badge-success">50</span>', 'aksi' => '-'],
+        ]));
+        $ukuranService->shouldReceive('formOptions')->times(3)->andReturn([
+            'barangs' => collect([$barang]),
+            'kategoris' => collect([$kategori]),
+            'units' => Barang::UNITS,
+        ]);
         $this->app->instance(BarangUkuranService::class, $ukuranService);
 
         $stokService = Mockery::mock(StokBarangService::class);
-        $stokService->shouldReceive('paginate')->once()->andReturn($this->paginateCollection([$stok], 'admin.seragam.stok-barang.index'));
-        $stokService->shouldReceive('formOptions')->once()->andReturn(['barangUkurans' => collect([$ukuran])]);
+        $stokService->shouldReceive('summaryStats')->once()->andReturn([
+            'total_mutasi' => 1,
+            'total_masuk' => 10,
+            'total_keluar' => 0,
+        ]);
+        $stokService->shouldReceive('dataTable')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'created_at' => '14/12/2026 10:00', 'barang_ukuran_id' => '<strong>PG240905001</strong>', 'barang_ukuran' => 'Topi Olahraga', 'unit' => '<span class="badge badge-success">PG</span>', 'perubahan' => '+10', 'stok_aktual' => '50', 'aksi' => '-'],
+        ]));
+        $stokService->shouldReceive('formOptions')->once()->andReturn([
+            'barangs' => collect([$barang]),
+            'barangUkurans' => collect([$ukuran]),
+        ]);
         $this->app->instance(StokBarangService::class, $stokService);
 
         $pesananService = Mockery::mock(PesananService::class);
-        $pesananService->shouldReceive('paginate')->once()->andReturn($this->paginateCollection([$pesanan], 'admin.seragam.pesanan.index'));
+        $pesananService->shouldReceive('dataTable')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'id' => 'INV-241128001', 'nama_siswa' => 'Rayi', 'nama_pemesan' => 'Rayi', 'kelas' => '6B', 'details_count' => '1 item', 'total_harga' => 'Rp 50.000', 'status' => 'Retur', 'petugas' => 'bagian seragam', 'aksi' => '-'],
+        ]));
         $pesananService->shouldReceive('formOptions')->once()->andReturn([
             'barangUkurans' => collect([$ukuran]),
             'statuses' => Pesanan::STATUSES,
@@ -359,17 +588,115 @@ class SeragamCrudTest extends TestCase
         $this->app->instance(PesananService::class, $pesananService);
 
         $returService = Mockery::mock(ReturService::class);
-        $returService->shouldReceive('paginate')->once()->andReturn($this->paginateCollection([$retur], 'admin.seragam.retur.index'));
+        $returService->shouldReceive('dataTable')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'id' => 'RTR-241201001', 'pesanan_id' => 'INV-241128001', 'siswa' => 'Rayi', 'details_count' => '1 item', 'created_at' => '14/12/2026 10:00', 'aksi' => '-'],
+        ]));
         $returService->shouldReceive('formOptions')->once()->andReturn([
             'pesanans' => collect([$pesanan]),
             'barangUkurans' => collect([$ukuran]),
         ]);
         $this->app->instance(ReturService::class, $returService);
 
+        $statOverview = [
+            'period_label' => 'Semua Periode',
+            'tren_label' => 'Semua Periode',
+            'filters' => [
+                'preset' => 'all',
+                'dari' => null,
+                'sampai' => null,
+                'unit' => '',
+                'kategori_id' => '',
+                'status' => 'Selesai',
+                'periode_label' => 'Semua Periode',
+            ],
+            'kpi' => [
+                'total_pesanan' => 1,
+                'total_qty' => 2,
+                'total_omzet' => 100000,
+                'total_hpp' => 42000,
+                'total_diskon' => 0,
+                'estimasi_laba' => 58000,
+                'margin_persen' => 58.0,
+                'rata_transaksi' => 100000,
+            ],
+            'status_breakdown' => [
+                'Selesai' => ['jumlah' => 1, 'nominal' => 100000],
+                'Pending' => ['jumlah' => 0, 'nominal' => 0],
+                'Gagal' => ['jumlah' => 0, 'nominal' => 0],
+                'Retur' => ['jumlah' => 0, 'nominal' => 0],
+            ],
+            'retur' => ['total_retur' => 0, 'total_qty_retur' => 0, 'total_tukar' => 0, 'rasio_retur' => 0.0],
+            'stok' => ['total_varian' => 1, 'stok_habis' => 0, 'stok_menipis' => 0, 'total_stok' => 50, 'nilai_aset' => 1050000, 'potensi_omzet' => 2500000],
+            'chart_tren' => ['granularity' => 'day', 'labels' => ['14/12'], 'omzet' => [100000], 'laba' => [58000], 'qty' => [2]],
+            'chart_unit' => ['labels' => ['PG', 'TK', 'SD'], 'omzet' => [100000, 0, 0], 'qty' => [2, 0, 0]],
+        ];
+
+        $statService = Mockery::mock(SeragamStatistikService::class);
+        $statService->shouldReceive('dashboardSummary')->once()->andReturn($statOverview);
+        $statService->shouldReceive('overview')->twice()->andReturn($statOverview);
+        $statService->shouldReceive('rekapKelompok')->twice()->andReturn(['kategori' => [], 'supplier' => []]);
+        $statService->shouldReceive('filterOptions')->once()->andReturn([
+            'presets' => SeragamStatistikService::PRESET_LABELS,
+            'units' => Barang::UNITS,
+            'kategoris' => collect([$kategori]),
+            'statuses' => Pesanan::STATUSES,
+        ]);
+        $statService->shouldReceive('topProdukDataTable')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'sku_id' => 'PG240905001', 'barang' => 'Topi Olahraga', 'unit' => 'PG', 'ukuran' => 'S', 'qty_terjual' => '2 pcs', 'omzet' => 'Rp 100.000', 'estimasi_laba' => 'Rp 58.000', 'sisa_stok' => '50', 'aksi' => '-'],
+        ]));
+        $statService->shouldReceive('stokKritisDataTable')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'sku_id' => 'PG240905001', 'barang' => 'Topi Olahraga', 'unit' => 'PG', 'ukuran' => 'S', 'qty_terjual' => '2 pcs', 'sisa_stok' => '3', 'nilai_aset' => 'Rp 63.000', 'aksi' => '-'],
+        ]));
+        $this->app->instance(SeragamStatistikService::class, $statService);
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('home'))
+            ->assertOk()
+            ->assertSee('MANAJEMEN SERAGAM')
+            ->assertSee('Omzet Semua Periode');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.statistik.index'))
+            ->assertOk()
+            ->assertSee('Statistik &amp; Analitik Seragam', false);
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.statistik.overview'))
+            ->assertOk()
+            ->assertJsonPath('kpi.total_omzet', 100000);
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.statistik.top-produk'))
+            ->assertOk()
+            ->assertJsonPath('recordsTotal', 1);
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.statistik.stok-kritis'))
+            ->assertOk()
+            ->assertJsonPath('recordsTotal', 1);
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.statistik.rekap'))
+            ->assertOk()
+            ->assertJsonStructure(['kategori', 'supplier']);
+
         $this->actingAs($user)
             ->withSession(['access_token' => 'valid-token'])
             ->get(route('admin.seragam.kategori.index'))
             ->assertOk()
+            ->assertSee('kategoriTable');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.kategori.data'))
+            ->assertOk()
+            ->assertJsonPath('recordsTotal', 1)
             ->assertSee('KTG-240918001');
 
         $this->actingAs($user)
@@ -381,6 +708,12 @@ class SeragamCrudTest extends TestCase
         $this->actingAs($user)
             ->withSession(['access_token' => 'valid-token'])
             ->get(route('admin.seragam.supplier.index'))
+            ->assertOk()
+            ->assertSee('supplierTable');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.supplier.data'))
             ->assertOk()
             ->assertSee('SPLR-240918001');
 
@@ -394,6 +727,13 @@ class SeragamCrudTest extends TestCase
             ->withSession(['access_token' => 'valid-token'])
             ->get(route('admin.seragam.barang.index'))
             ->assertOk()
+            ->assertSee('barangTable')
+            ->assertSee('data-searchable-select', false);
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.barang.data'))
+            ->assertOk()
             ->assertSee('PG-24090501');
 
         $this->actingAs($user)
@@ -405,6 +745,25 @@ class SeragamCrudTest extends TestCase
         $this->actingAs($user)
             ->withSession(['access_token' => 'valid-token'])
             ->get(route('admin.seragam.barang-ukuran.index'))
+            ->assertOk()
+            ->assertSee('barangUkuranTable')
+            ->assertSee('Tampilan per Barang (Matriks)');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.barang-ukuran.data'))
+            ->assertOk()
+            ->assertJsonPath('recordsTotal', 1);
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.barang-ukuran.index', ['view' => 'detail']))
+            ->assertOk()
+            ->assertSee('Harga Bersih');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.barang-ukuran.data', ['view' => 'detail']))
             ->assertOk()
             ->assertSee('PG240905001');
 
@@ -418,17 +777,29 @@ class SeragamCrudTest extends TestCase
             ->withSession(['access_token' => 'valid-token'])
             ->get(route('admin.seragam.stok-barang.index'))
             ->assertOk()
+            ->assertSee('stokTable');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.stok-barang.data'))
+            ->assertOk()
             ->assertSee('PG240905001');
 
         $this->actingAs($user)
             ->withSession(['access_token' => 'valid-token'])
             ->get(route('admin.seragam.stok-barang.create'))
             ->assertOk()
-            ->assertSee('Catat Mutasi Stok');
+            ->assertSee('Restock Massal per Barang');
 
         $this->actingAs($user)
             ->withSession(['access_token' => 'valid-token'])
             ->get(route('admin.seragam.pesanan.index'))
+            ->assertOk()
+            ->assertSee('pesananTable');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.pesanan.data'))
             ->assertOk()
             ->assertSee('INV-241128001');
 
@@ -442,6 +813,12 @@ class SeragamCrudTest extends TestCase
             ->withSession(['access_token' => 'valid-token'])
             ->get(route('admin.seragam.retur.index'))
             ->assertOk()
+            ->assertSee('returTable');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.retur.data'))
+            ->assertOk()
             ->assertSee('RTR-241201001');
 
         $this->actingAs($user)
@@ -449,6 +826,148 @@ class SeragamCrudTest extends TestCase
             ->get(route('admin.seragam.retur.create'))
             ->assertOk()
             ->assertSee('Buat Retur Seragam');
+
+        $superAdmin = $this->makeMockUser(role: BaseSeragamPolicy::ROLE_SUPER_ADMIN);
+        $this->actingAs($superAdmin)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.kategori.index'))
+            ->assertOk()
+            ->assertSee('kategoriTable');
+
+        $this->assertStringContainsString('badge-danger', SeragamHtml::stockPill(0));
+        $this->assertStringContainsString('badge-warning', SeragamHtml::stockPill(3));
+        $this->assertStringContainsString('badge-success', SeragamHtml::stockPill(10));
+        $this->assertSame('Rp 50.000', SeragamHtml::rupiah(50000));
+
+        $defaultFilters = (new SeragamStatistikService)->resolveFilters([]);
+        $this->assertSame('all', $defaultFilters['preset']);
+        $this->assertNull($defaultFilters['dari']);
+        $this->assertNull($defaultFilters['sampai']);
+
+        $resolvedFilters = (new SeragamStatistikService)->resolveFilters([
+            'preset' => 'custom',
+            'dari' => '2026-12-20',
+            'sampai' => '2026-12-01',
+            'unit' => 'SD',
+            'status' => 'all',
+        ]);
+        $this->assertSame('2026-12-01', $resolvedFilters['dari']);
+        $this->assertSame('2026-12-20', $resolvedFilters['sampai']);
+        $this->assertSame('SD', $resolvedFilters['unit']);
+        $this->assertSame('all', $resolvedFilters['status']);
+
+        $multiPagePaginator = new LengthAwarePaginator(
+            items: collect([$kategori]),
+            total: 30,
+            perPage: 15,
+            currentPage: 1,
+            options: ['path' => route('admin.seragam.kategori.index')]
+        );
+        $multiPageHtml = view('components.seragam.pagination-info', ['paginator' => $multiPagePaginator])->render();
+        $this->assertStringContainsString('seragam-pagination', $multiPageHtml);
+        $this->assertStringContainsString('seragam-page-btn is-active', $multiPageHtml);
+        $this->assertStringContainsString('Menampilkan 1 s/d 1 dari 30 data', $multiPageHtml);
+        $this->assertStringContainsString('page=2', $multiPageHtml);
+    }
+
+    public function test_datatable_and_statistik_queries_compile_cleanly_on_mysql_connection(): void
+    {
+        $recorded = [];
+        $connection = new class($recorded) extends MySqlConnection
+        {
+            /** @var array<int, string> */
+            private array $queries;
+
+            /**
+             * @param  array<int, string>  $queries
+             */
+            public function __construct(array &$queries)
+            {
+                parent::__construct(static fn (): null => null, 'pion_sso', '', [
+                    'driver' => 'mysql',
+                    'charset' => 'utf8mb4',
+                    'collation' => 'utf8mb4_unicode_ci',
+                    'prefix' => '',
+                ]);
+                $this->useDefaultQueryGrammar();
+                $this->useDefaultPostProcessor();
+                $this->queries = &$queries;
+            }
+
+            /**
+             * @param  array<int|string, mixed>  $bindings
+             * @param  array<string, mixed>  $fetchUsing
+             * @return array<int, object>
+             */
+            public function select($query, $bindings = [], $useReadPdo = true, array $fetchUsing = []): array
+            {
+                $this->queries[] = $query;
+
+                return [];
+            }
+        };
+
+        $defaultConnName = DB::getDefaultConnection();
+        $originalResolver = Model::getConnectionResolver();
+        $originalDb = DB::getFacadeRoot();
+
+        $resolver = Mockery::mock(ConnectionResolverInterface::class);
+        $resolver->shouldReceive('connection')->andReturn($connection);
+        $resolver->shouldReceive('getDefaultConnection')->andReturn($defaultConnName);
+
+        $dbManager = Mockery::mock(DatabaseManager::class);
+        $dbManager->shouldReceive('connection')->andReturn($connection);
+        $dbManager->shouldReceive('getDefaultConnection')->andReturn($defaultConnName);
+        $dbManager->shouldReceive('getDriverName')->andReturn('mysql');
+        $dbManager->shouldReceive('table')->andReturnUsing(static fn (string $table, ?string $as = null) => $connection->table($table, $as));
+
+        Model::setConnectionResolver($resolver);
+        DB::swap($dbManager);
+
+        try {
+            $dtReq = [
+                'draw' => 2,
+                'start' => 0,
+                'length' => 15,
+                'search' => ['value' => 'seragam'],
+                'columns' => [
+                    ['data' => 'DT_RowIndex'],
+                    ['data' => 'id'],
+                    ['data' => 'barang'],
+                ],
+                'order' => [
+                    ['column' => 1, 'dir' => 'desc'],
+                ],
+            ];
+
+            $this->assertSame(2, (new KategoriService)->dataTable($dtReq)['draw']);
+            $this->assertSame(2, (new SupplierService)->dataTable($dtReq)['draw']);
+            $this->assertSame(2, (new BarangService)->dataTable(array_merge($dtReq, ['unit' => 'SD']))['draw']);
+            $this->assertSame(2, (new BarangUkuranService)->dataTableMatrix(array_merge($dtReq, ['stok_status' => 'menipis']))['draw']);
+            $this->assertSame(2, (new BarangUkuranService)->dataTableDetail(array_merge($dtReq, ['stok_status' => 'habis']))['draw']);
+            $this->assertSame(2, (new StokBarangService)->dataTable(array_merge($dtReq, ['jenis' => 'masuk']))['draw']);
+            $this->assertSame(2, (new PesananService)->dataTable(array_merge($dtReq, ['status' => 'Selesai']))['draw']);
+            $this->assertSame(2, (new ReturService)->dataTable($dtReq)['draw']);
+
+            $statService = new SeragamStatistikService;
+            $statService->dashboardSummary();
+            $statService->overview(['preset' => 'year', 'unit' => 'SD', 'kategori_id' => 'KTG-1', 'status' => 'Selesai']);
+            $statService->topProdukDataTable(array_merge($dtReq, ['preset' => 'month', 'unit' => 'PG']));
+            $statService->stokKritisDataTable(array_merge($dtReq, ['stok_mode' => 'kritis']));
+            $statService->stokKritisDataTable(array_merge($dtReq, ['stok_mode' => 'slow']));
+            $statService->rekapKelompok(['preset' => 'all']);
+        } finally {
+            Model::setConnectionResolver($originalResolver);
+            DB::swap($originalDb);
+        }
+
+        $joinedSql = implode("\n", $recorded);
+        $this->assertNotEmpty($recorded);
+        $this->assertStringContainsString('`seragam_kategori`', $joinedSql);
+        $this->assertStringContainsString('`seragam_pesanan_detail`', $joinedSql);
+        $this->assertStringContainsString('`seragam_retur_detail`', $joinedSql);
+        $this->assertStringContainsString('`seragam_barang_ukuran`', $joinedSql);
+        $this->assertStringContainsString("DATE_FORMAT(p.created_at, '%Y-%m')", $joinedSql);
     }
 
     /**
@@ -583,34 +1102,30 @@ class SeragamCrudTest extends TestCase
         return [$kategori, $supplier, $barang, $ukuran, $stok, $pesanan, $retur];
     }
 
-    /**
-     * @param  array<int, Model>  $items
-     */
-    private function paginateCollection(array $items, string $routeName): LengthAwarePaginator
+    private function makeMockUser(?string $role): User
     {
-        return new LengthAwarePaginator(
-            items: collect($items),
-            total: count($items),
-            perPage: 15,
-            currentPage: 1,
-            options: ['path' => route($routeName)]
-        );
-    }
+        $isAllowed = in_array($role, BaseSeragamPolicy::ALLOWED_ROLES, true);
 
-    private function makeMockUser(bool $isBagianSeragam): User
-    {
         $user = Mockery::mock(User::class)->makePartial();
-        $user->id = $isBagianSeragam ? 1 : 2;
-        $user->name = $isBagianSeragam ? 'Bagian Seragam' : 'Pengguna Biasa';
-        $user->email = $isBagianSeragam ? 'seragam@primainsani.sch.id' : 'user@primainsani.sch.id';
+        $user->id = $isAllowed ? 1 : 2;
+        $user->name = $role ?? 'Pengguna Biasa';
+        $user->email = $isAllowed ? 'seragam@primainsani.sch.id' : 'user@primainsani.sch.id';
 
         $user->shouldReceive('hasRole')
-            ->with(SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM)
-            ->andReturn($isBagianSeragam);
+            ->withAnyArgs()
+            ->andReturnUsing(static fn (mixed $check): bool => $role !== null && $check === $role);
 
         $user->shouldReceive('hasAnyRole')
-            ->with([SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM])
-            ->andReturn($isBagianSeragam);
+            ->withAnyArgs()
+            ->andReturnUsing(static function (mixed $roles) use ($role): bool {
+                if ($role === null) {
+                    return false;
+                }
+
+                $allowed = is_array($roles) ? $roles : [$roles];
+
+                return in_array($role, $allowed, true);
+            });
 
         $user->shouldReceive('checkPermissionTo')
             ->andReturn(false);

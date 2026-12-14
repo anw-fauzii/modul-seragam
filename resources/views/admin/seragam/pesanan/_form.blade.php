@@ -57,7 +57,9 @@
     <div class="col-md-3">
         <div class="position-relative form-group">
             <label for="status">Status Pesanan <span class="text-danger">*</span></label>
-            <select name="status" id="status" class="form-select @error('status') border-red-500 @enderror">
+            <select name="status" id="status"
+                data-searchable-select data-placeholder="Pilih Status"
+                class="form-select @error('status') border-red-500 @enderror">
                 @foreach ($statuses as $status)
                     <option value="{{ $status }}" @selected($val('status', 'Selesai') === $status)>{{ $status }}</option>
                 @endforeach
@@ -77,7 +79,7 @@
 
     <x-seragam.field-error name="items" />
 
-    <div class="table-responsive">
+    <div class="table-responsive" style="overflow: visible;">
         <table class="table table-hover mb-0" id="pesananItemsTable">
             <thead>
                 <tr>
@@ -93,6 +95,7 @@
                     <tr class="pesanan-item-row">
                         <td>
                             <select name="items[{{ $idx }}][barang_ukuran_id]"
+                                data-searchable-select data-placeholder="Cari barang, unit, atau ukuran..."
                                 class="form-select pesanan-ukuran-select @error("items.{$idx}.barang_ukuran_id") border-red-500 @enderror">
                                 <option value="">Pilih Barang &amp; Ukuran</option>
                                 @foreach ($barangUkurans as $ukuran)
@@ -133,6 +136,7 @@
 <x-seragam.form-actions />
 
 @section('js')
+    <x-seragam.searchable-select-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const catalog = @js($ukuranCatalog);
@@ -173,11 +177,13 @@
             addBtn.addEventListener('click', () => {
                 const template = tbody.querySelector('.pesanan-item-row');
                 const clone = template.cloneNode(true);
-                clone.querySelector('.pesanan-ukuran-select').value = '';
+                const select = clone.querySelector('.pesanan-ukuran-select');
+                select.value = '';
                 clone.querySelector('.pesanan-qty-input').value = '1';
                 clone.querySelectorAll('.text-danger').forEach((el) => el.remove());
                 clone.querySelectorAll('.border-red-500').forEach((el) => el.classList.remove('border-red-500'));
                 tbody.appendChild(clone);
+                window.initSearchableSelect(select);
                 reindexRows();
                 recalculate();
             });
@@ -211,4 +217,3 @@
         });
     </script>
 @endsection
-

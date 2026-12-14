@@ -8,6 +8,7 @@ use App\Models\Admin\Seragam\PesananDetail;
 use App\Models\Admin\Seragam\Retur;
 use App\Models\Admin\Seragam\ReturDetail;
 use App\Support\SeragamCodeGenerator;
+use App\Support\SeragamHtml;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -20,6 +21,63 @@ class ReturService extends BaseSeragamService
      * @param  array<string, mixed>  $filters
      */
     public function paginate(array $filters = [], int $perPage = 15): LengthAwarePaginator
+    {
+        return $this->buildIndexQuery($filters)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate($perPage)
+            ->withQueryString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     * @return array{draw: int, recordsTotal: int, recordsFiltered: int, data: array<int, array<string, mixed>>}
+     */
+    public function dataTable(array $params): array
+    {
+        return $this->buildDataTableResponse(
+            $this->buildIndexQuery($params),
+            static fn (): int => Retur::query()->count(),
+            $params,
+            [
+                'id' => 'id',
+                'pesanan_id' => 'pesanan_id',
+                'details_count' => 'details_count',
+                'created_at' => 'created_at',
+            ],
+            static fn (Builder $q): Builder => $q->orderByDesc('created_at')->orderByDesc('id'),
+            static function (Retur $item): array {
+                $showUrl = route('admin.seragam.retur.show', $item);
+                $pesananHtml = $item->pesanan
+                    ? '<a href="'.e(route('admin.seragam.pesanan.show', $item->pesanan)).'" class="font-weight-semibold text-orange-600">'.e($item->pesanan_id).'</a>'
+                    : e($item->pesanan_id);
+
+                $siswaHtml = e($item->pesanan?->nama_siswa ?? '-')
+                    .'<div class="small text-muted">Pemesan: '.e($item->pesanan?->nama_pemesan ?? '-')
+                    .' ('.e($item->pesanan?->kelas ?? '-').')</div>';
+
+                return [
+                    'id' => '<a href="'.e($showUrl).'" class="font-weight-bold text-slate-800 hover:text-orange-600">'.e($item->id).'</a>',
+                    'pesanan_id' => $pesananHtml,
+                    'siswa' => $siswaHtml,
+                    'details_count' => SeragamHtml::badge((string) ($item->details_count ?? 0).' item', 'info'),
+                    'created_at' => e($item->created_at?->format('d/m/Y H:i') ?? '-'),
+                    'aksi' => SeragamHtml::resourceActions(
+                        $item,
+                        showRoute: $showUrl,
+                        editRoute: route('admin.seragam.retur.edit', $item),
+                        destroyRoute: route('admin.seragam.retur.destroy', $item),
+                    ),
+                ];
+            }
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<Retur>
+     */
+    private function buildIndexQuery(array $filters): Builder
     {
         $search = $this->extractSearch($filters);
 
@@ -40,11 +98,7 @@ class ReturService extends BaseSeragamService
                                 ->orWhere('nama_pemesan', 'like', $keyword);
                         });
                 });
-            })
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->paginate($perPage)
-            ->withQueryString();
+            });
     }
 
     public function loadDetail(Retur $retur): Retur

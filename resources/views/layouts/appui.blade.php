@@ -91,24 +91,34 @@
             };
 
             // DataTables Global Configuration
+            const dtPrevIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>';
+            const dtNextIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>';
+
             const dtDefaultConfig = {
                 processing: true,
+                pagingType: 'simple_numbers',
+                pageLength: 15,
+                lengthMenu: [[10, 15, 25, 50, 100, -1], ['10', '15', '25', '50', '100', 'Semua']],
                 language: {
+                    processing: 'Memuat data...',
                     search: "_INPUT_",
                     searchPlaceholder: "Cari data...",
                     lengthMenu: "Tampilkan _MENU_ data",
                     info: "Menampilkan _START_ s/d _END_ dari _TOTAL_ data",
-                    infoEmpty: "Data tidak ditemukan",
+                    infoEmpty: "Menampilkan 0 data",
                     infoFiltered: "(disaring dari _MAX_ total data)",
-                    zeroRecords: "Tidak ada data yang sesuai",
+                    zeroRecords: "Tidak ada data yang sesuai.",
+                    emptyTable: "Belum ada data yang tersedia.",
                     paginate: {
                         first: "«",
-                        previous: "‹",
-                        next: "›",
+                        previous: dtPrevIcon,
+                        next: dtNextIcon,
                         last: "»"
                     }
                 }
             };
+
+            window.seragamDtBaseConfig = dtDefaultConfig;
 
             $('.datatable-default, #myTable, #myTable2, #myTable4').DataTable($.extend({}, dtDefaultConfig, {
                 ordering: false,
@@ -166,6 +176,9 @@
             }
         });
     </script>
+
+    <x-seragam.searchable-select-script />
+    <x-seragam.datatable-script />
 
     @yield('js')
 </body>

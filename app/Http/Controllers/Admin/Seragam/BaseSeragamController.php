@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Admin\Seragam;
 
 use App\Http\Controllers\Controller;
-use Database\Seeders\SeragamRoleSeeder;
+use App\Policies\Admin\Seragam\BaseSeragamPolicy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 
@@ -16,7 +16,7 @@ abstract class BaseSeragamController extends Controller
      */
     protected function configureSeragamAuthorization(string $modelClass, string $parameter): void
     {
-        $this->middleware('role:'.SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM);
+        $this->middleware('role:'.implode('|', BaseSeragamPolicy::ALLOWED_ROLES));
         $this->authorizeResource($modelClass, $parameter);
     }
 

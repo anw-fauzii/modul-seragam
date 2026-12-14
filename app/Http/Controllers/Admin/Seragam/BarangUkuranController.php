@@ -6,6 +6,7 @@ use App\Http\Requests\Admin\Seragam\BarangUkuranRequest;
 use App\Models\Admin\Seragam\Barang;
 use App\Models\Admin\Seragam\BarangUkuran;
 use App\Services\Admin\Seragam\BarangUkuranService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -20,11 +21,26 @@ class BarangUkuranController extends BaseSeragamController
 
     public function index(Request $request): View
     {
+        $viewMode = $request->query('view', 'matrix') === 'detail' ? 'detail' : 'matrix';
+
         return view('admin.seragam.barang-ukuran.index', [
-            'ukurans' => $this->service->paginate($request->only(['search', 'unit', 'barang_id'])),
+            'viewMode' => $viewMode,
+            'stats' => $this->service->summaryStats(),
             'units' => Barang::UNITS,
             'options' => $this->service->formOptions(),
         ]);
+    }
+
+    public function data(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', BarangUkuran::class);
+
+        $viewMode = $request->query('view', 'matrix') === 'detail' ? 'detail' : 'matrix';
+        $payload = $viewMode === 'detail'
+            ? $this->service->dataTableDetail($request->all())
+            : $this->service->dataTableMatrix($request->all());
+
+        return response()->json($payload);
     }
 
     public function create(Request $request): View

@@ -8,7 +8,9 @@
     <div class="col-md-6">
         <div class="position-relative form-group">
             <label for="barang_id">Barang <span class="text-danger">*</span></label>
-            <select name="barang_id" id="barang_id" class="form-select @error('barang_id') border-red-500 @enderror">
+            <select name="barang_id" id="barang_id"
+                data-searchable-select data-placeholder="Cari dan pilih barang..."
+                class="form-select @error('barang_id') border-red-500 @enderror">
                 <option value="">Pilih Barang</option>
                 @foreach ($barangs as $barang)
                     <option value="{{ $barang->id }}" @selected($currentBarangId === $barang->id)>
@@ -74,3 +76,6 @@
 
 <x-seragam.form-actions />
 
+@section('js')
+    <x-seragam.searchable-select-script />
+@endsection

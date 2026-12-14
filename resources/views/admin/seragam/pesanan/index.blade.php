@@ -16,81 +16,38 @@
 
         <div class="main-card card mb-3">
             <div class="card-body">
-                <x-seragam.filter-bar
-                    :action="route('admin.seragam.pesanan.index')"
-                    search-placeholder="Cari kode invoice, nama siswa, pemesan, atau kelas..."
-                >
-                    <div style="min-width: 160px;">
-                        <select name="status" class="form-select">
-                            <option value="">Semua Status</option>
-                            @foreach ($statuses as $status)
-                                <option value="{{ $status }}" @selected(request('status') === $status)>{{ $status }}</option>
-                            @endforeach
-                        </select>
+                <form id="pesananFilterForm" class="mb-3 pb-3 border-b border-slate-100">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div style="min-width: 190px;">
+                            <select name="status" class="form-select" data-searchable-select data-placeholder="Semua Status">
+                                <option value="">Semua Status</option>
+                                @foreach ($statuses as $status)
+                                    <option value="{{ $status }}" @selected(request('status') === $status)>{{ $status }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <button type="button" data-dt-reset class="btn btn-secondary btn-sm px-3 py-2">
+                            Reset Filter
+                        </button>
                     </div>
-                </x-seragam.filter-bar>
+                </form>
 
-                <div class="table-responsive">
-                    <table class="mb-0 table table-hover table-striped">
-                        <thead>
-                            <tr>
-                                <th style="width: 5%;">No</th>
-                                <th>Kode Invoice</th>
-                                <th>Siswa</th>
-                                <th>Pemesan</th>
-                                <th>Kelas</th>
-                                <th>Item</th>
-                                <th class="text-right">Total</th>
-                                <th class="text-center">Status</th>
-                                <th>Petugas</th>
-                                <th style="width: 12%; text-align: center;">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @forelse ($pesanans as $index => $item)
-                                <tr>
-                                    <td>{{ ($pesanans->firstItem() ?? 1) + $index }}</td>
-                                    <td>
-                                        <a href="{{ route('admin.seragam.pesanan.show', $item) }}"
-                                            class="font-weight-bold text-slate-800 hover:text-orange-600">
-                                            {{ $item->id }}
-                                        </a>
-                                        <div class="small text-muted">{{ $item->created_at?->format('d/m/Y H:i') ?? '-' }}</div>
-                                    </td>
-                                    <td>{{ $item->nama_siswa }}</td>
-                                    <td>{{ $item->nama_pemesan }}</td>
-                                    <td>{{ $item->kelas }}</td>
-                                    <td>
-                                        <span class="badge badge-secondary">{{ $item->details_count ?? $item->details->count() }} item</span>
-                                    </td>
-                                    <td class="text-right">
-                                        <strong>Rp {{ number_format($item->total_harga, 0, ',', '.') }}</strong>
-                                    </td>
-                                    <td class="text-center">
-                                        <x-seragam.status-badge :value="$item->status" />
-                                    </td>
-                                    <td>{{ $item->user?->name ?? '-' }}</td>
-                                    <td class="text-center">
-                                        <x-seragam.resource-actions
-                                            :model="$item"
-                                            :show-route="route('admin.seragam.pesanan.show', $item)"
-                                            :edit-route="route('admin.seragam.pesanan.edit', $item)"
-                                            :destroy-route="route('admin.seragam.pesanan.destroy', $item)"
-                                        />
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="10" class="text-center text-muted py-4">
-                                        <i class="fa fa-info-circle mr-1"></i> Belum ada data pesanan seragam.
-                                    </td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
-
-                <x-seragam.pagination-info :paginator="$pesanans" />
+                <table class="mb-0 table table-hover table-striped" id="pesananTable">
+                    <thead>
+                        <tr>
+                            <th style="width: 5%;" class="text-center">No</th>
+                            <th>Kode Invoice</th>
+                            <th>Siswa</th>
+                            <th>Pemesan</th>
+                            <th>Kelas</th>
+                            <th>Item</th>
+                            <th class="text-right">Total</th>
+                            <th class="text-center">Status</th>
+                            <th>Petugas</th>
+                            <th style="width: 12%; text-align: center;">Aksi</th>
+                        </tr>
+                    </thead>
+                </table>
             </div>
         </div>
     </div>
@@ -98,5 +55,24 @@
 
 @section('js')
     <x-seragam.action-dropdown-script />
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            window.initSeragamDataTable('#pesananTable', {
+                ajaxUrl: @js(route('admin.seragam.pesanan.data')),
+                filterSelector: '#pesananFilterForm',
+                columns: [
+                    { data: 'DT_RowIndex', orderable: false, searchable: false, className: 'text-center' },
+                    { data: 'id', name: 'id' },
+                    { data: 'nama_siswa', name: 'nama_siswa' },
+                    { data: 'nama_pemesan', name: 'nama_pemesan' },
+                    { data: 'kelas', name: 'kelas' },
+                    { data: 'details_count', name: 'details_count' },
+                    { data: 'total_harga', name: 'total_harga', className: 'text-right' },
+                    { data: 'status', name: 'status', className: 'text-center' },
+                    { data: 'petugas', orderable: false, searchable: false },
+                    { data: 'aksi', orderable: false, searchable: false, className: 'text-center' },
+                ],
+            });
+        });
+    </script>
 @endsection
-

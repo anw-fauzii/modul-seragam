@@ -8,6 +8,7 @@ use App\Models\Admin\Seragam\Kategori;
 use App\Models\Admin\Seragam\StokBarang;
 use App\Support\SeragamCodeGenerator;
 use App\Support\SeragamHtml;
+use App\Support\SeragamSize;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -53,7 +54,12 @@ class BarangUkuranService extends BaseSeragamService
             ->orderBy('unit')
             ->orderBy('nama_barang')
             ->paginate($perPage)
-            ->withQueryString();
+            ->withQueryString()
+            ->through(static function (Barang $barang): Barang {
+                $barang->setRelation('ukurans', SeragamSize::sortCollection($barang->ukurans));
+
+                return $barang;
+            });
     }
 
     /**
@@ -80,25 +86,14 @@ class BarangUkuranService extends BaseSeragamService
                 $barangHtml = '<a href="'.e($showUrl).'" class="font-weight-bold text-slate-900 hover:text-orange-600">'.e($barang->nama_barang).'</a>'
                     .'<div class="small text-muted">'.e($barang->id).' &bull; '.e($barang->kategori?->nama_kategori ?? '-').'</div>';
 
-                if ($barang->ukurans->isNotEmpty()) {
-                    $netPrices = $barang->ukurans->map(static fn (BarangUkuran $u): int => $u->hargaSetelahDiskon())->filter(static fn (int $v): bool => $v >= 0);
-                    $margins = $barang->ukurans->map(static fn (BarangUkuran $u): int => $u->hargaSetelahDiskon() - (int) $u->harga_dasar);
-                    $minPrice = $netPrices->min();
-                    $maxPrice = $netPrices->max();
-                    $minMargin = $margins->min();
-                    $maxMargin = $margins->max();
+                $sortedUkurans = SeragamSize::sortCollection($barang->ukurans);
+                $priceSummary = SeragamSize::priceAndMarginSummary($sortedUkurans);
 
-                    $priceRange = $minPrice === $maxPrice
-                        ? SeragamHtml::rupiah($minPrice)
-                        : SeragamHtml::rupiah($minPrice).' – '.SeragamHtml::rupiah($maxPrice);
-                    $marginRange = $minMargin === $maxMargin
-                        ? SeragamHtml::rupiah($minMargin)
-                        : SeragamHtml::rupiah($minMargin).' – '.SeragamHtml::rupiah($maxMargin);
+                if ($priceSummary !== null) {
+                    $hargaMarginHtml = '<div class="font-weight-semibold text-slate-800">'.e($priceSummary['price_range']).'</div>'
+                        .'<div class="small text-emerald-700">Margin: '.e($priceSummary['margin_range']).'</div>';
 
-                    $hargaMarginHtml = '<div class="font-weight-semibold text-slate-800">'.e($priceRange).'</div>'
-                        .'<div class="small text-emerald-700">Margin: '.e($marginRange).'</div>';
-
-                    $chips = $barang->ukurans->map(static function (BarangUkuran $u): string {
+                    $chips = $sortedUkurans->map(static function (BarangUkuran $u): string {
                         $qty = (int) ($u->stok ?? 0);
                         $chipClass = $qty <= 0
                             ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
@@ -253,7 +248,7 @@ class BarangUkuranService extends BaseSeragamService
             ->when(in_array($unit, Barang::UNITS, true), fn (Builder $query): Builder => $query->where('unit', $unit))
             ->when($kategoriId !== '', fn (Builder $query): Builder => $query->where('kategori_id', $kategoriId))
             ->when($stokStatus !== '', function (Builder $query) use ($stokStatus): void {
-                $query->whereHas('ukurans', fn (Builder $ukuranQuery): Builder => $this->applyStokStatusFilter($ukuranQuery, $stokStatus));
+                $query->whereHas('ukurans', fn (Builder $ukuranQuery): Builder => $this->applyStokStatusConstraint($ukuranQuery, $stokStatus));
             });
     }
 
@@ -285,7 +280,7 @@ class BarangUkuranService extends BaseSeragamService
             ->when($barangId !== '', fn (Builder $builder): Builder => $builder->where('barang_id', $barangId));
 
         if ($stokStatus !== '') {
-            $this->applyStokStatusFilter($query, $stokStatus);
+            $this->applyStokStatusConstraint($query, $stokStatus);
         }
 
         return $query;
@@ -355,15 +350,5 @@ class BarangUkuranService extends BaseSeragamService
         }
 
         return (bool) $barangUkuran->delete();
-    }
-
-    private function applyStokStatusFilter(Builder $query, string $stokStatus): Builder
-    {
-        return match ($stokStatus) {
-            'habis' => $query->whereRaw('COALESCE(stok, 0) <= 0'),
-            'menipis' => $query->whereRaw('COALESCE(stok, 0) BETWEEN 1 AND 5'),
-            'aman' => $query->whereRaw('COALESCE(stok, 0) > 5'),
-            default => $query,
-        };
     }
 }

@@ -12,7 +12,12 @@
             icon="pe-7s-box2"
             :create-route="route('admin.seragam.barang.create')"
             :create-policy-model="\App\Models\Admin\Seragam\Barang::class"
-        />
+        >
+            <button type="button" id="downloadStokPdfBtn"
+                class="btn btn-danger shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
+                <i class="fa fa-file-pdf mr-1"></i> Download PDF Stok
+            </button>
+        </x-seragam.page-header>
 
         <div class="main-card card mb-3">
             <div class="card-body">
@@ -66,7 +71,7 @@
     <x-seragam.action-dropdown-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
-            window.initSeragamDataTable('#barangTable', {
+            const table = window.initSeragamDataTable('#barangTable', {
                 ajaxUrl: @js(route('admin.seragam.barang.data')),
                 filterSelector: '#barangFilterForm',
                 columns: [
@@ -80,6 +85,10 @@
                     { data: 'total_stok', name: 'total_stok', className: 'text-center' },
                     { data: 'aksi', orderable: false, searchable: false, className: 'text-center' },
                 ],
+            });
+
+            document.getElementById('downloadStokPdfBtn')?.addEventListener('click', () => {
+                window.downloadSeragamFilteredPdf(@js(route('admin.seragam.barang-ukuran.pdf')), '#barangFilterForm', table);
             });
         });
     </script>

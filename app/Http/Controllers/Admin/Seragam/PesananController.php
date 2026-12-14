@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Admin\Seragam;
 use App\Http\Requests\Admin\Seragam\PesananRequest;
 use App\Models\Admin\Seragam\Pesanan;
 use App\Services\Admin\Seragam\PesananService;
+use App\Services\Admin\Seragam\SeragamPdfReportService;
+use App\Support\SeragamPdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
 
 class PesananController extends BaseSeragamController
@@ -30,6 +33,36 @@ class PesananController extends BaseSeragamController
         $this->authorize('viewAny', Pesanan::class);
 
         return response()->json($this->service->dataTable($request->all()));
+    }
+
+    public function exportPdf(Request $request, SeragamPdfReportService $reportService): Response
+    {
+        $this->authorize('viewAny', Pesanan::class);
+
+        $report = $reportService->pesananDaftarReport($request->only(['search', 'status']));
+
+        return SeragamPdf::download(
+            'admin.seragam.pdf.pesanan-daftar',
+            $report,
+            'daftar-pesanan-seragam-'.now()->format('Ymd-Hi').'.pdf',
+            'a4',
+            'landscape'
+        );
+    }
+
+    public function exportNotaPdf(Pesanan $pesanan, SeragamPdfReportService $reportService): Response
+    {
+        $this->authorize('view', $pesanan);
+
+        $loaded = $reportService->loadPesananNota($pesanan);
+
+        return SeragamPdf::download(
+            'admin.seragam.pdf.pesanan-nota',
+            ['pesanan' => $loaded],
+            "nota-pesanan-{$loaded->id}.pdf",
+            'a4',
+            'portrait'
+        );
     }
 
     public function create(): View

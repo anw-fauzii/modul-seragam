@@ -95,6 +95,28 @@
 
             return table;
         };
+
+        window.downloadSeragamFilteredPdf = (baseUrl, filterSelector = null, tableInstance = null) => {
+            const params = new URLSearchParams();
+            if (filterSelector) {
+                const form = document.querySelector(filterSelector);
+                if (form) {
+                    for (const [key, value] of new FormData(form).entries()) {
+                        if (value !== '' && value !== null) {
+                            params.set(key, String(value));
+                        }
+                    }
+                }
+            }
+            if (tableInstance && typeof tableInstance.search === 'function') {
+                const query = (tableInstance.search() || '').trim();
+                if (query !== '') {
+                    params.set('search', query);
+                }
+            }
+            const qs = params.toString();
+            window.location.href = qs ? `${baseUrl}?${qs}` : baseUrl;
+        };
     </script>
 @endonce
 

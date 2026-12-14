@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Admin\Seragam;
 use App\Http\Controllers\Controller;
 use App\Models\Admin\Seragam\Pesanan;
 use App\Policies\Admin\Seragam\BaseSeragamPolicy;
+use App\Services\Admin\Seragam\SeragamPdfReportService;
 use App\Services\Admin\Seragam\SeragamStatistikService;
+use App\Support\SeragamPdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
 
 class StatistikController extends Controller
@@ -58,5 +61,19 @@ class StatistikController extends Controller
 
         return response()->json($this->service->rekapKelompok($request->all()));
     }
-}
 
+    public function exportPenjualanPdf(Request $request, SeragamPdfReportService $reportService): Response
+    {
+        $this->authorize('viewAny', Pesanan::class);
+
+        $report = $reportService->penjualanStatistikReport($request->all());
+
+        return SeragamPdf::download(
+            'admin.seragam.pdf.laporan-penjualan',
+            $report,
+            'laporan-penjualan-seragam-'.now()->format('Ymd-Hi').'.pdf',
+            'a4',
+            'landscape'
+        );
+    }
+}

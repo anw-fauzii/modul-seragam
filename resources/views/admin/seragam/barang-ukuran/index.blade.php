@@ -19,6 +19,10 @@
                     <i class="fa fa-cubes mr-1"></i> Restock Massal
                 </a>
             @endcan
+            <button type="button" id="downloadStokPdfBtn"
+                class="btn btn-danger shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
+                <i class="fa fa-file-pdf mr-1"></i> Download PDF Stok
+            </button>
         </x-seragam.page-header>
 
         <!-- Ringkasan KPI Stok & Nilai Aset -->
@@ -213,6 +217,10 @@
                     stokSelect.dispatchEvent(new Event('searchable-select:refresh'));
                     table?.ajax.reload();
                 });
+            });
+
+            document.getElementById('downloadStokPdfBtn')?.addEventListener('click', () => {
+                window.downloadSeragamFilteredPdf(@js(route('admin.seragam.barang-ukuran.pdf')), '#ukuranFilterForm', table);
             });
         });
     </script>

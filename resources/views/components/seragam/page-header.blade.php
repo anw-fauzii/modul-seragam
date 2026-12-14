@@ -25,10 +25,12 @@
             </div>
         </div>
 
-        <div class="page-title-actions">
+        <div class="page-title-actions flex-wrap">
             @isset($actions)
                 {{ $actions }}
             @endisset
+
+            {{ $slot }}
 
             @if ($createRoute && (!$createPolicyModel || auth()->user()?->can('create', $createPolicyModel)))
                 <a href="{{ $createRoute }}" class="btn text-white shadow-sm"

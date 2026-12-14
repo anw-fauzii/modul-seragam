@@ -6,6 +6,7 @@ use App\Models\Admin\Seragam\Barang;
 use App\Models\Admin\Seragam\BarangUkuran;
 use App\Models\Admin\Seragam\StokBarang;
 use App\Support\SeragamHtml;
+use App\Support\SeragamSize;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -133,12 +134,26 @@ class StokBarangService extends BaseSeragamService
                 ])
                 ->orderBy('unit')
                 ->orderBy('nama_barang')
-                ->get(),
+                ->get()
+                ->each(static function (Barang $barang): void {
+                    $barang->setRelation('ukurans', SeragamSize::sortCollection($barang->ukurans));
+                }),
             'barangUkurans' => BarangUkuran::query()
                 ->with('barang')
                 ->orderBy('barang_id')
                 ->orderBy('ukuran')
-                ->get(),
+                ->get()
+                ->sort(static function (BarangUkuran $a, BarangUkuran $b): int {
+                    $cmpBarang = strcmp(
+                        ($a->barang?->unit ?? '').'|'.($a->barang?->nama_barang ?? $a->barang_id),
+                        ($b->barang?->unit ?? '').'|'.($b->barang?->nama_barang ?? $b->barang_id)
+                    );
+
+                    return $cmpBarang !== 0
+                        ? $cmpBarang
+                        : SeragamSize::compare((string) $a->ukuran, (string) $b->ukuran);
+                })
+                ->values(),
         ];
     }
 

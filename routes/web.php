@@ -82,6 +82,8 @@ Route::middleware(['auth', 'sso.check', 'nocache'])->group(function () {
                 ->name('statistik.stok-kritis');
             Route::get('statistik/rekap', [StatistikController::class, 'rekapData'])
                 ->name('statistik.rekap');
+            Route::get('statistik/penjualan-pdf', [StatistikController::class, 'exportPenjualanPdf'])
+                ->name('statistik.penjualan-pdf');
 
             Route::get('kategori/data', [KategoriController::class, 'data'])
                 ->name('kategori.data');
@@ -101,6 +103,8 @@ Route::middleware(['auth', 'sso.check', 'nocache'])->group(function () {
 
             Route::get('barang-ukuran/data', [BarangUkuranController::class, 'data'])
                 ->name('barang-ukuran.data');
+            Route::get('barang-ukuran/pdf', [BarangUkuranController::class, 'exportPdf'])
+                ->name('barang-ukuran.pdf');
             Route::resource('barang-ukuran', BarangUkuranController::class)
                 ->except(['show']);
 
@@ -113,6 +117,10 @@ Route::middleware(['auth', 'sso.check', 'nocache'])->group(function () {
 
             Route::get('pesanan/data', [PesananController::class, 'data'])
                 ->name('pesanan.data');
+            Route::get('pesanan/pdf', [PesananController::class, 'exportPdf'])
+                ->name('pesanan.pdf');
+            Route::get('pesanan/{pesanan}/nota-pdf', [PesananController::class, 'exportNotaPdf'])
+                ->name('pesanan.nota-pdf');
             Route::resource('pesanan', PesananController::class);
 
             Route::get('retur/data', [ReturController::class, 'data'])

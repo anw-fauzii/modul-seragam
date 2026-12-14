@@ -9,6 +9,7 @@ use App\Models\Admin\Seragam\StokBarang;
 use App\Models\Admin\Seragam\Supplier;
 use App\Support\SeragamCodeGenerator;
 use App\Support\SeragamHtml;
+use App\Support\SeragamSize;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
@@ -114,7 +115,7 @@ class BarangService extends BaseSeragamService
 
     public function loadDetail(Barang $barang): Barang
     {
-        return $barang->load([
+        $barang->load([
             'kategori',
             'supplier',
             'ukurans' => static function ($query): void {
@@ -122,6 +123,10 @@ class BarangService extends BaseSeragamService
                     ->orderBy('ukuran');
             },
         ]);
+
+        $barang->setRelation('ukurans', SeragamSize::sortCollection($barang->ukurans));
+
+        return $barang;
     }
 
     /**

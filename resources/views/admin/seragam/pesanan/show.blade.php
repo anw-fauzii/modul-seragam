@@ -13,6 +13,10 @@
             :back-route="route('admin.seragam.pesanan.index')"
         >
             <x-slot:actions>
+                <a href="{{ route('admin.seragam.pesanan.nota-pdf', $pesanan) }}"
+                    class="btn btn-danger shadow-sm" style="border-radius: 8px;">
+                    <i class="fa fa-file-pdf mr-1"></i> Cetak Nota PDF
+                </a>
                 @can('create', \App\Models\Admin\Seragam\Retur::class)
                     @if ($pesanan->status !== 'Gagal')
                         <a href="{{ route('admin.seragam.retur.create', ['pesanan_id' => $pesanan->id]) }}"

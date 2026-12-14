@@ -6,9 +6,12 @@ use App\Http\Requests\Admin\Seragam\BarangUkuranRequest;
 use App\Models\Admin\Seragam\Barang;
 use App\Models\Admin\Seragam\BarangUkuran;
 use App\Services\Admin\Seragam\BarangUkuranService;
+use App\Services\Admin\Seragam\SeragamPdfReportService;
+use App\Support\SeragamPdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
 
 class BarangUkuranController extends BaseSeragamController
@@ -41,6 +44,23 @@ class BarangUkuranController extends BaseSeragamController
             : $this->service->dataTableMatrix($request->all());
 
         return response()->json($payload);
+    }
+
+    public function exportPdf(Request $request, SeragamPdfReportService $reportService): Response
+    {
+        $this->authorize('viewAny', BarangUkuran::class);
+
+        $report = $reportService->stokBarangReport(
+            $request->only(['search', 'unit', 'kategori_id', 'barang_id', 'stok_status'])
+        );
+
+        return SeragamPdf::download(
+            'admin.seragam.pdf.stok-barang',
+            $report,
+            'data-stok-seragam-'.now()->format('Ymd-Hi').'.pdf',
+            'a4',
+            'landscape'
+        );
     }
 
     public function create(Request $request): View

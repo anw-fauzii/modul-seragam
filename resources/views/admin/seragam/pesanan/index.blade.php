@@ -12,7 +12,12 @@
             icon="pe-7s-cart"
             :create-route="route('admin.seragam.pesanan.create')"
             :create-policy-model="\App\Models\Admin\Seragam\Pesanan::class"
-        />
+        >
+            <button type="button" id="downloadPesananPdfBtn"
+                class="btn btn-danger shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
+                <i class="fa fa-file-pdf mr-1"></i> Download PDF Penjualan
+            </button>
+        </x-seragam.page-header>
 
         <div class="main-card card mb-3">
             <div class="card-body">
@@ -57,7 +62,7 @@
     <x-seragam.action-dropdown-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
-            window.initSeragamDataTable('#pesananTable', {
+            const table = window.initSeragamDataTable('#pesananTable', {
                 ajaxUrl: @js(route('admin.seragam.pesanan.data')),
                 filterSelector: '#pesananFilterForm',
                 columns: [
@@ -72,6 +77,10 @@
                     { data: 'petugas', orderable: false, searchable: false },
                     { data: 'aksi', orderable: false, searchable: false, className: 'text-center' },
                 ],
+            });
+
+            document.getElementById('downloadPesananPdfBtn')?.addEventListener('click', () => {
+                window.downloadSeragamFilteredPdf(@js(route('admin.seragam.pesanan.pdf')), '#pesananFilterForm', table);
             });
         });
     </script>

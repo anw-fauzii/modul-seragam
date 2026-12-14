@@ -7,6 +7,7 @@ use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 abstract class BaseSeragamService
@@ -141,6 +142,22 @@ abstract class BaseSeragamService
         $base = $query instanceof QueryBuilder ? clone $query : (clone $query)->toBase();
 
         return (int) $base->getCountForPagination();
+    }
+
+    /**
+     * Menerapkan filter kondisi status stok secara konsisten pada query varian ukuran.
+     *
+     * @param  Builder<covariant Model>|Relation<covariant Model, covariant Model, mixed>  $query
+     * @return Builder<covariant Model>|Relation<covariant Model, covariant Model, mixed>
+     */
+    protected function applyStokStatusConstraint(Builder|Relation $query, string $stokStatus): Builder|Relation
+    {
+        return match ($stokStatus) {
+            'habis' => $query->whereRaw('COALESCE(stok, 0) <= 0'),
+            'menipis' => $query->whereRaw('COALESCE(stok, 0) BETWEEN 1 AND 5'),
+            'aman' => $query->whereRaw('COALESCE(stok, 0) > 5'),
+            default => $query,
+        };
     }
 
     /**

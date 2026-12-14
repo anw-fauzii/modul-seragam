@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Admin\Seragam\PesananController;
 use App\Http\Requests\Admin\Seragam\BarangRequest;
 use App\Http\Requests\Admin\Seragam\BarangUkuranRequest;
 use App\Http\Requests\Admin\Seragam\BatchBarangUkuranRequest;
@@ -34,11 +35,14 @@ use App\Services\Admin\Seragam\BarangUkuranService;
 use App\Services\Admin\Seragam\KategoriService;
 use App\Services\Admin\Seragam\PesananService;
 use App\Services\Admin\Seragam\ReturService;
+use App\Services\Admin\Seragam\SeragamPdfReportService;
 use App\Services\Admin\Seragam\SeragamStatistikService;
 use App\Services\Admin\Seragam\StokBarangService;
 use App\Services\Admin\Seragam\SupplierService;
 use App\Support\SeragamCodeGenerator;
 use App\Support\SeragamHtml;
+use App\Support\SeragamPdf;
+use App\Support\SeragamSize;
 use Database\Seeders\SeragamRoleSeeder;
 use Illuminate\Database\ConnectionResolverInterface;
 use Illuminate\Database\DatabaseManager;
@@ -74,6 +78,7 @@ class SeragamCrudTest extends TestCase
             'admin.seragam.statistik.top-produk',
             'admin.seragam.statistik.stok-kritis',
             'admin.seragam.statistik.rekap',
+            'admin.seragam.statistik.penjualan-pdf',
             'admin.seragam.kategori.index',
             'admin.seragam.kategori.data',
             'admin.seragam.supplier.index',
@@ -84,11 +89,14 @@ class SeragamCrudTest extends TestCase
             'admin.seragam.barang.ukuran-batch',
             'admin.seragam.barang-ukuran.index',
             'admin.seragam.barang-ukuran.data',
+            'admin.seragam.barang-ukuran.pdf',
             'admin.seragam.stok-barang.index',
             'admin.seragam.stok-barang.data',
             'admin.seragam.stok-barang.batch',
             'admin.seragam.pesanan.index',
             'admin.seragam.pesanan.data',
+            'admin.seragam.pesanan.pdf',
+            'admin.seragam.pesanan.nota-pdf',
             'admin.seragam.pesanan.show',
             'admin.seragam.retur.index',
             'admin.seragam.retur.data',
@@ -474,6 +482,7 @@ class SeragamCrudTest extends TestCase
             route('admin.seragam.statistik.top-produk'),
             route('admin.seragam.statistik.stok-kritis'),
             route('admin.seragam.statistik.rekap'),
+            route('admin.seragam.statistik.penjualan-pdf'),
             route('admin.seragam.kategori.index'),
             route('admin.seragam.kategori.data'),
             route('admin.seragam.supplier.index'),
@@ -482,10 +491,12 @@ class SeragamCrudTest extends TestCase
             route('admin.seragam.barang.data'),
             route('admin.seragam.barang-ukuran.index'),
             route('admin.seragam.barang-ukuran.data'),
+            route('admin.seragam.barang-ukuran.pdf'),
             route('admin.seragam.stok-barang.index'),
             route('admin.seragam.stok-barang.data'),
             route('admin.seragam.pesanan.index'),
             route('admin.seragam.pesanan.data'),
+            route('admin.seragam.pesanan.pdf'),
             route('admin.seragam.retur.index'),
             route('admin.seragam.retur.data'),
         ] as $url) {
@@ -956,6 +967,11 @@ class SeragamCrudTest extends TestCase
             $statService->stokKritisDataTable(array_merge($dtReq, ['stok_mode' => 'kritis']));
             $statService->stokKritisDataTable(array_merge($dtReq, ['stok_mode' => 'slow']));
             $statService->rekapKelompok(['preset' => 'all']);
+
+            $pdfService = new SeragamPdfReportService($statService);
+            $pdfService->stokBarangReport(['unit' => 'PG', 'stok_status' => 'aman']);
+            $pdfService->penjualanStatistikReport(['preset' => 'all', 'unit' => 'PG']);
+            $pdfService->pesananDaftarReport(['status' => 'Selesai', 'search' => 'Rayi']);
         } finally {
             Model::setConnectionResolver($originalResolver);
             DB::swap($originalDb);
@@ -968,6 +984,317 @@ class SeragamCrudTest extends TestCase
         $this->assertStringContainsString('`seragam_retur_detail`', $joinedSql);
         $this->assertStringContainsString('`seragam_barang_ukuran`', $joinedSql);
         $this->assertStringContainsString("DATE_FORMAT(p.created_at, '%Y-%m')", $joinedSql);
+    }
+
+    public function test_authorized_users_can_download_dompdf_stock_and_sales_reports(): void
+    {
+        $this->assertTrue(Model::preventsLazyLoading());
+
+        Http::fake([
+            config('auth.host').'/api/user' => Http::response(['id' => 1], 200),
+        ]);
+
+        $user = $this->makeMockUser(role: SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM);
+        $this->be($user);
+
+        [$kategori, $supplier, $barang, $ukuran, $stok, $pesanan, $retur] = $this->buildHydratedEntities($user);
+
+        $ukuran2xl = new BarangUkuran;
+        $ukuran2xl->setRawAttributes([
+            'id' => 'PG240905002',
+            'barang_id' => 'PG-24090501',
+            'ukuran' => '2XL',
+            'harga_dasar' => 25000,
+            'harga_jual' => 55000,
+            'stok' => 1,
+            'diskon' => 0,
+        ], true);
+        $ukuranL = new BarangUkuran;
+        $ukuranL->setRawAttributes([
+            'id' => 'PG240905003',
+            'barang_id' => 'PG-24090501',
+            'ukuran' => 'L',
+            'harga_dasar' => 21000,
+            'harga_jual' => 50000,
+            'stok' => 26,
+            'diskon' => 0,
+        ], true);
+        $barangMatrix = clone $barang;
+        $barangMatrix->setRelation('ukurans', new EloquentCollection([$ukuran2xl, $ukuranL, $ukuran]));
+
+        $stokReportData = [
+            'barangs' => collect([$barangMatrix]),
+            'summary' => [
+                'total_barang' => 1,
+                'total_varian' => 3,
+                'total_stok' => 77,
+                'stok_habis' => 0,
+                'stok_menipis' => 1,
+                'nilai_aset' => 1621000,
+                'potensi_omzet' => 3855000,
+                'potensi_laba' => 2234000,
+            ],
+            'filterInfo' => ['Unit' => 'PG'],
+        ];
+
+        $renderedMatrixHtml = view('admin.seragam.pdf.stok-barang', $stokReportData)->render();
+        $this->assertStringContainsString('Matriks Ukuran &amp; Stok', $renderedMatrixHtml);
+        $this->assertStringContainsString('table-layout: fixed;', $renderedMatrixHtml);
+        $this->assertStringContainsString('<colgroup>', $renderedMatrixHtml);
+        $posS = strpos($renderedMatrixHtml, 'S : 50');
+        $posL = strpos($renderedMatrixHtml, 'L : 26');
+        $pos2xl = strpos($renderedMatrixHtml, '2XL : 1');
+        $this->assertNotFalse($posS);
+        $this->assertNotFalse($posL);
+        $this->assertNotFalse($pos2xl);
+        $this->assertLessThan($posL, $posS);
+        $this->assertLessThan($pos2xl, $posL);
+
+        $penjualanReportData = [
+            'overview' => [
+                'filters' => [
+                    'preset' => 'all',
+                    'dari' => null,
+                    'sampai' => null,
+                    'unit' => '',
+                    'kategori_id' => '',
+                    'status' => 'Selesai',
+                    'periode_label' => 'Semua Periode',
+                ],
+                'kpi' => [
+                    'total_pesanan' => 1,
+                    'total_qty' => 1,
+                    'total_omzet' => 50000,
+                    'total_hpp' => 21000,
+                    'total_diskon' => 0,
+                    'estimasi_laba' => 29000,
+                    'margin_persen' => 58.0,
+                    'rata_transaksi' => 50000,
+                ],
+                'status_breakdown' => [
+                    'Selesai' => ['jumlah' => 1, 'nominal' => 50000],
+                    'Pending' => ['jumlah' => 0, 'nominal' => 0],
+                    'Gagal' => ['jumlah' => 0, 'nominal' => 0],
+                    'Retur' => ['jumlah' => 0, 'nominal' => 0],
+                ],
+                'retur' => [
+                    'total_retur' => 0,
+                    'total_qty_retur' => 0,
+                    'total_tukar' => 0,
+                    'rasio_retur' => 0.0,
+                ],
+                'chart_unit' => [
+                    'labels' => ['PG', 'TK', 'SD'],
+                    'omzet' => [50000, 0, 0],
+                    'qty' => [1, 0, 0],
+                ],
+            ],
+            'rekap' => [
+                'kategori' => [
+                    ['id' => 'KTG-240918001', 'nama' => 'Seragam', 'jumlah_barang' => 1, 'sisa_stok' => 50, 'qty_terjual' => 1, 'omzet' => 50000, 'estimasi_laba' => 29000],
+                ],
+                'supplier' => [],
+            ],
+            'topProduks' => collect([
+                (object) [
+                    'sku_id' => 'PG240905001',
+                    'ukuran' => 'S',
+                    'sisa_stok' => 50,
+                    'nama_barang' => 'Topi Olahraga',
+                    'unit' => 'PG',
+                    'nama_kategori' => 'Seragam',
+                    'qty_terjual' => 1,
+                    'omzet' => 50000,
+                    'estimasi_laba' => 29000,
+                ],
+            ]),
+            'pesanans' => collect([$pesanan]),
+            'filterInfo' => ['Periode' => 'Semua Periode', 'Status' => 'Selesai'],
+        ];
+
+        $pesananDaftarData = [
+            'pesanans' => collect([$pesanan]),
+            'summary' => [
+                'total_transaksi' => 1,
+                'total_qty' => 1,
+                'total_omzet' => 50000,
+                'status_counts' => ['Selesai' => 0, 'Pending' => 0, 'Gagal' => 0, 'Retur' => 1],
+            ],
+            'filterInfo' => [],
+        ];
+
+        $reportService = Mockery::mock(SeragamPdfReportService::class);
+        $reportService->shouldReceive('stokBarangReport')->once()->andReturn($stokReportData);
+        $reportService->shouldReceive('penjualanStatistikReport')->once()->andReturn($penjualanReportData);
+        $reportService->shouldReceive('pesananDaftarReport')->once()->andReturn($pesananDaftarData);
+        $reportService->shouldReceive('loadPesananNota')->once()->with($pesanan)->andReturn($pesanan);
+        $this->app->instance(SeragamPdfReportService::class, $reportService);
+
+        $stokPdfResponse = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.barang-ukuran.pdf', ['unit' => 'PG']));
+        $stokPdfResponse->assertOk();
+        $stokPdfResponse->assertHeader('content-type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $stokPdfResponse->getContent());
+
+        $penjualanPdfResponse = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.statistik.penjualan-pdf'));
+        $penjualanPdfResponse->assertOk();
+        $penjualanPdfResponse->assertHeader('content-type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $penjualanPdfResponse->getContent());
+
+        $pesananPdfResponse = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.pesanan.pdf'));
+        $pesananPdfResponse->assertOk();
+        $pesananPdfResponse->assertHeader('content-type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pesananPdfResponse->getContent());
+
+        $notaResponse = $this->app->make(PesananController::class)
+            ->exportNotaPdf($pesanan, $reportService);
+        $this->assertSame(200, $notaResponse->getStatusCode());
+        $this->assertSame('application/pdf', $notaResponse->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF-', (string) $notaResponse->getContent());
+
+        $this->assertStringStartsWith('%PDF-', SeragamPdf::renderBinary('admin.seragam.pdf.pesanan-nota', ['pesanan' => $pesanan], 'a4', 'portrait'));
+    }
+
+    public function test_seragam_size_helper_and_matrix_services_sort_sizes_naturally(): void
+    {
+        $rawSizes = ['2XL', '3XL', '4XL', 'L', 'M', 'S', 'XL', 'XS', '10', '2', 'M Dewasa', 'S Dewasa', 'Besar', 'Kecil'];
+        $models = new EloquentCollection(array_map(static function (string $label, int $idx): BarangUkuran {
+            $u = new BarangUkuran;
+            $u->setRawAttributes([
+                'id' => 'SKU-'.$idx,
+                'barang_id' => 'PG-24091602',
+                'ukuran' => $label,
+                'harga_dasar' => 82000,
+                'harga_jual' => 120000,
+                'stok' => $idx,
+                'diskon' => 0,
+            ], true);
+
+            return $u;
+        }, $rawSizes, array_keys($rawSizes)));
+
+        $sorted = SeragamSize::sortCollection($models);
+        $this->assertSame(
+            ['2', '10', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', 'S Dewasa', 'M Dewasa', 'Kecil', 'Besar'],
+            $sorted->pluck('ukuran')->all()
+        );
+
+        $summary = SeragamSize::priceAndMarginSummary($sorted);
+        $this->assertNotNull($summary);
+        $this->assertSame('Rp 120.000', $summary['price_range']);
+        $this->assertSame('Rp 38.000', $summary['margin_range']);
+
+        $connection = new class extends MySqlConnection
+        {
+            public function __construct()
+            {
+                parent::__construct(static fn (): null => null, 'pion_sso', '', [
+                    'driver' => 'mysql',
+                    'charset' => 'utf8mb4',
+                    'collation' => 'utf8mb4_unicode_ci',
+                    'prefix' => '',
+                ]);
+                $this->useDefaultQueryGrammar();
+                $this->useDefaultPostProcessor();
+            }
+
+            /**
+             * @param  array<int|string, mixed>  $bindings
+             * @param  array<string, mixed>  $fetchUsing
+             * @return array<int, object>
+             */
+            public function select($query, $bindings = [], $useReadPdo = true, array $fetchUsing = []): array
+            {
+                if (str_contains($query, 'as `aggregate`') || str_contains($query, 'count(*) as')) {
+                    return [(object) ['aggregate' => 1]];
+                }
+                if (str_contains($query, 'from `seragam_barang`')) {
+                    return [(object) [
+                        'id' => 'PG-24091602',
+                        'kategori_id' => 'KTG-1',
+                        'supplier_id' => 'SPLR-1',
+                        'nama_barang' => 'Batik Biru L',
+                        'unit' => 'PG',
+                        'ukurans_count' => 7,
+                        'ukurans_sum_stok' => 64,
+                    ]];
+                }
+                if (str_contains($query, 'from `seragam_kategori`')) {
+                    return [(object) ['id' => 'KTG-1', 'nama_kategori' => 'Seragam']];
+                }
+                if (str_contains($query, 'from `seragam_supplier`')) {
+                    return [(object) ['id' => 'SPLR-1', 'nama_supplier' => 'CV. Seragam']];
+                }
+                if (str_contains($query, 'from `seragam_barang_ukuran`')) {
+                    return [
+                        (object) ['id' => 'U1', 'barang_id' => 'PG-24091602', 'ukuran' => '2XL', 'harga_dasar' => 82000, 'harga_jual' => 120000, 'stok' => 1, 'diskon' => 0, 'stok_barangs_count' => 0, 'pesanan_details_count' => 0, 'retur_details_count' => 0],
+                        (object) ['id' => 'U2', 'barang_id' => 'PG-24091602', 'ukuran' => '3XL', 'harga_dasar' => 82000, 'harga_jual' => 120000, 'stok' => 0, 'diskon' => 0, 'stok_barangs_count' => 0, 'pesanan_details_count' => 0, 'retur_details_count' => 0],
+                        (object) ['id' => 'U3', 'barang_id' => 'PG-24091602', 'ukuran' => '4XL', 'harga_dasar' => 82000, 'harga_jual' => 120000, 'stok' => 0, 'diskon' => 0, 'stok_barangs_count' => 0, 'pesanan_details_count' => 0, 'retur_details_count' => 0],
+                        (object) ['id' => 'U4', 'barang_id' => 'PG-24091602', 'ukuran' => 'L', 'harga_dasar' => 82000, 'harga_jual' => 120000, 'stok' => 26, 'diskon' => 0, 'stok_barangs_count' => 0, 'pesanan_details_count' => 0, 'retur_details_count' => 0],
+                        (object) ['id' => 'U5', 'barang_id' => 'PG-24091602', 'ukuran' => 'M', 'harga_dasar' => 82000, 'harga_jual' => 120000, 'stok' => 22, 'diskon' => 0, 'stok_barangs_count' => 0, 'pesanan_details_count' => 0, 'retur_details_count' => 0],
+                        (object) ['id' => 'U6', 'barang_id' => 'PG-24091602', 'ukuran' => 'S', 'harga_dasar' => 82000, 'harga_jual' => 120000, 'stok' => 11, 'diskon' => 0, 'stok_barangs_count' => 0, 'pesanan_details_count' => 0, 'retur_details_count' => 0],
+                        (object) ['id' => 'U7', 'barang_id' => 'PG-24091602', 'ukuran' => 'XL', 'harga_dasar' => 82000, 'harga_jual' => 120000, 'stok' => 4, 'diskon' => 0, 'stok_barangs_count' => 0, 'pesanan_details_count' => 0, 'retur_details_count' => 0],
+                    ];
+                }
+
+                return [];
+            }
+        };
+
+        $defaultConnName = DB::getDefaultConnection();
+        $originalResolver = Model::getConnectionResolver();
+        $originalDb = DB::getFacadeRoot();
+        $resolver = Mockery::mock(ConnectionResolverInterface::class);
+        $resolver->shouldReceive('connection')->andReturn($connection);
+        $resolver->shouldReceive('getDefaultConnection')->andReturn($defaultConnName);
+        $dbManager = Mockery::mock(DatabaseManager::class);
+        $dbManager->shouldReceive('connection')->andReturn($connection);
+        $dbManager->shouldReceive('getDefaultConnection')->andReturn($defaultConnName);
+        $dbManager->shouldReceive('getDriverName')->andReturn('mysql');
+        Model::setConnectionResolver($resolver);
+        DB::swap($dbManager);
+
+        try {
+            $user = $this->makeMockUser(role: SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM);
+            $this->be($user);
+
+            $dtMatrix = (new BarangUkuranService)->dataTableMatrix(['draw' => 1, 'start' => 0, 'length' => 15]);
+            $chipsHtml = $dtMatrix['data'][0]['matriks_ukuran'];
+            preg_match_all('/<span>([^<]+)<\/span>/', $chipsHtml, $matches);
+            $this->assertSame(['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'], $matches[1]);
+
+            $pdfReport = (new SeragamPdfReportService(new SeragamStatistikService))->stokBarangReport();
+            $this->assertSame(
+                ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'],
+                $pdfReport['barangs']->first()->ukurans->pluck('ukuran')->all()
+            );
+            $this->assertSame(64, $pdfReport['summary']['total_stok']);
+            $this->assertSame(7, $pdfReport['summary']['total_varian']);
+
+            $loadedBarang = (new BarangService)->loadDetail(clone $pdfReport['barangs']->first());
+            $this->assertSame(
+                ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'],
+                $loadedBarang->ukurans->pluck('ukuran')->all()
+            );
+
+            $stokOptions = (new StokBarangService)->formOptions();
+            $this->assertSame(
+                ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'],
+                $stokOptions['barangs']->first()->ukurans->pluck('ukuran')->all()
+            );
+            $this->assertSame(
+                ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'],
+                $stokOptions['barangUkurans']->pluck('ukuran')->all()
+            );
+        } finally {
+            Model::setConnectionResolver($originalResolver);
+            DB::swap($originalDb);
+        }
     }
 
     /**

@@ -19,18 +19,14 @@
             subtitle="Pantau omzet penjualan, estimasi laba kotor, tren periode, produk terlaris, dan peringatan stok."
             icon="pe-7s-display1"
         >
-            @can('create', \App\Models\Admin\Seragam\Pesanan::class)
-                <a href="{{ route('admin.seragam.pesanan.create') }}"
-                    class="btn btn-primary shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
-                    <i class="fa fa-cart-plus mr-1"></i> Buat Pesanan
-                </a>
-            @endcan
-            @can('create', \App\Models\Admin\Seragam\StokBarang::class)
-                <a href="{{ route('admin.seragam.stok-barang.create') }}"
-                    class="btn btn-secondary shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
-                    <i class="fa fa-cubes mr-1"></i> Restock Massal
-                </a>
-            @endcan
+            <button type="button" id="downloadPenjualanPdfBtn"
+                class="btn btn-danger shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
+                <i class="fa fa-file-pdf mr-1"></i> PDF Penjualan
+            </button>
+            <button type="button" id="downloadStatStokPdfBtn"
+                class="btn btn-secondary shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
+                <i class="fa fa-boxes mr-1"></i> PDF Data Stok
+            </button>
         </x-seragam.page-header>
 
         <!-- Filter Bar (Zero Reload) -->
@@ -683,6 +679,21 @@
             document.getElementById('statResetBtn').addEventListener('click', resetToAllFilters);
             document.querySelectorAll('.stat-all-time-btn').forEach((btn) => {
                 btn.addEventListener('click', resetToAllFilters);
+            });
+
+            document.getElementById('downloadPenjualanPdfBtn')?.addEventListener('click', () => {
+                window.downloadSeragamFilteredPdf(@js(route('admin.seragam.statistik.penjualan-pdf')), '#statFilterForm');
+            });
+
+            document.getElementById('downloadStatStokPdfBtn')?.addEventListener('click', () => {
+                const params = new URLSearchParams();
+                const unit = document.getElementById('statUnit')?.value || '';
+                const kategori = document.getElementById('statKategori')?.value || '';
+                if (unit) params.set('unit', unit);
+                if (kategori) params.set('kategori_id', kategori);
+                const qs = params.toString();
+                const base = @js(route('admin.seragam.barang-ukuran.pdf'));
+                window.location.href = qs ? `${base}?${qs}` : base;
             });
 
             document.querySelectorAll('[data-stat-tab]').forEach((btn) => {

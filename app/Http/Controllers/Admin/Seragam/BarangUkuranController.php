@@ -1,0 +1,71 @@
+<?php
+
+namespace App\Http\Controllers\Admin\Seragam;
+
+use App\Http\Requests\Admin\Seragam\BarangUkuranRequest;
+use App\Models\Admin\Seragam\Barang;
+use App\Models\Admin\Seragam\BarangUkuran;
+use App\Services\Admin\Seragam\BarangUkuranService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class BarangUkuranController extends BaseSeragamController
+{
+    public function __construct(
+        protected BarangUkuranService $service
+    ) {
+        $this->configureSeragamAuthorization(BarangUkuran::class, 'barang_ukuran');
+    }
+
+    public function index(Request $request): View
+    {
+        return view('admin.seragam.barang-ukuran.index', [
+            'ukurans' => $this->service->paginate($request->only(['search', 'unit', 'barang_id'])),
+            'units' => Barang::UNITS,
+            'options' => $this->service->formOptions(),
+        ]);
+    }
+
+    public function create(Request $request): View
+    {
+        return view('admin.seragam.barang-ukuran.create', array_merge(
+            $this->service->formOptions(),
+            ['selectedBarangId' => $request->query('barang_id')]
+        ));
+    }
+
+    public function store(BarangUkuranRequest $request): RedirectResponse
+    {
+        $this->service->store($request->validated());
+
+        return $this->redirectSuccess('admin.seragam.barang-ukuran.index', 'Ukuran dan harga barang berhasil disimpan.');
+    }
+
+    public function edit(BarangUkuran $barangUkuran): View
+    {
+        return view('admin.seragam.barang-ukuran.edit', array_merge(
+            ['barangUkuran' => $barangUkuran],
+            $this->service->formOptions()
+        ));
+    }
+
+    public function update(BarangUkuranRequest $request, BarangUkuran $barangUkuran): RedirectResponse
+    {
+        $this->service->update($barangUkuran, $request->validated());
+
+        return $this->redirectSuccess('admin.seragam.barang-ukuran.index', 'Ukuran dan harga barang berhasil diperbarui.');
+    }
+
+    public function destroy(BarangUkuran $barangUkuran): RedirectResponse
+    {
+        if (! $this->service->delete($barangUkuran)) {
+            return $this->redirectError(
+                'admin.seragam.barang-ukuran.index',
+                'Ukuran barang tidak dapat dihapus karena sudah memiliki riwayat stok, pesanan, atau retur.'
+            );
+        }
+
+        return $this->redirectSuccess('admin.seragam.barang-ukuran.index', 'Ukuran barang berhasil dihapus.');
+    }
+}

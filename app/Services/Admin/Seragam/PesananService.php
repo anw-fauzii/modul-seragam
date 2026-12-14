@@ -1,0 +1,232 @@
+<?php
+
+namespace App\Services\Admin\Seragam;
+
+use App\Models\Admin\Seragam\BarangUkuran;
+use App\Models\Admin\Seragam\Pesanan;
+use App\Models\Admin\Seragam\PesananDetail;
+use App\Support\SeragamCodeGenerator;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class PesananService extends BaseSeragamService
+{
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    public function paginate(array $filters = [], int $perPage = 15): LengthAwarePaginator
+    {
+        $search = $this->extractSearch($filters);
+        $status = trim((string) ($filters['status'] ?? ''));
+
+        $query = Pesanan::query()
+            ->with(['user', 'details.barangUkuran.barang'])
+            ->withCount(['details', 'returs']);
+
+        $this->applySearch($query, $search, ['id', 'nama_siswa', 'nama_pemesan', 'kelas']);
+
+        return $query
+            ->when(in_array($status, Pesanan::STATUSES, true), fn (Builder $q): Builder => $q->where('status', $status))
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate($perPage)
+            ->withQueryString();
+    }
+
+    public function loadDetail(Pesanan $pesanan): Pesanan
+    {
+        return $pesanan->load([
+            'user',
+            'details.barangUkuran.barang',
+            'returs.details.pesananDetail.barangUkuran.barang',
+            'returs.details.barangUkuran.barang',
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function formOptions(): array
+    {
+        return [
+            'barangUkurans' => BarangUkuran::query()
+                ->with('barang')
+                ->orderBy('barang_id')
+                ->orderBy('ukuran')
+                ->get(),
+            'statuses' => Pesanan::STATUSES,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function store(array $data, int $userId): Pesanan
+    {
+        return DB::transaction(function () use ($data, $userId): Pesanan {
+            $items = $data['items'];
+            $ukuranIds = array_values(array_unique(array_column($items, 'barang_ukuran_id')));
+
+            $ukurans = $this->lockUkurans($ukuranIds);
+            [$totalHarga, $detailPayloads] = $this->buildDetailsAndDeductStock(
+                $items,
+                $ukurans,
+                $data['status'] !== 'Gagal'
+            );
+
+            $this->persistDirtyStocks($ukurans);
+
+            $pesanan = Pesanan::query()->create([
+                'id' => SeragamCodeGenerator::nextForDate('seragam_pesanan', 'INV-', 3),
+                'nama_siswa' => $data['nama_siswa'],
+                'nama_pemesan' => $data['nama_pemesan'],
+                'kelas' => $data['kelas'],
+                'total_harga' => $totalHarga,
+                'user_id' => $userId,
+                'status' => $data['status'],
+            ]);
+
+            foreach ($detailPayloads as $payload) {
+                $pesanan->details()->create($payload);
+            }
+
+            return $pesanan;
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function update(Pesanan $pesanan, array $data): bool
+    {
+        return DB::transaction(function () use ($pesanan, $data): bool {
+            if ($pesanan->returs()->exists()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Pesanan yang sudah memiliki data retur tidak dapat diubah itemnya.',
+                ]);
+            }
+
+            $pesanan->load('details');
+            $items = $data['items'];
+
+            $allUkuranIds = array_values(array_unique(array_merge(
+                $pesanan->details->pluck('barang_ukuran_id')->all(),
+                array_column($items, 'barang_ukuran_id')
+            )));
+
+            $ukurans = $this->lockUkurans($allUkuranIds);
+
+            if ($pesanan->status !== 'Gagal') {
+                foreach ($pesanan->details as $oldDetail) {
+                    $oldUkuran = $ukurans->get($oldDetail->barang_ukuran_id);
+                    if ($oldUkuran !== null) {
+                        $oldUkuran->stok = ($oldUkuran->stok ?? 0) + (int) $oldDetail->kuantitas;
+                    }
+                }
+            }
+
+            [$totalHarga, $detailPayloads] = $this->buildDetailsAndDeductStock(
+                $items,
+                $ukurans,
+                $data['status'] !== 'Gagal'
+            );
+
+            $this->persistDirtyStocks($ukurans);
+
+            PesananDetail::query()->where('pesanan_id', $pesanan->id)->delete();
+            foreach ($detailPayloads as $payload) {
+                $pesanan->details()->create($payload);
+            }
+
+            return $pesanan->update([
+                'nama_siswa' => $data['nama_siswa'],
+                'nama_pemesan' => $data['nama_pemesan'],
+                'kelas' => $data['kelas'],
+                'total_harga' => $totalHarga,
+                'status' => $data['status'],
+            ]);
+        });
+    }
+
+    public function delete(Pesanan $pesanan): bool
+    {
+        if ($this->hasRelatedRecords($pesanan, 'returs', 'returs_count')) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($pesanan): bool {
+            $pesanan->load('details');
+
+            if ($pesanan->status !== 'Gagal' && $pesanan->details->isNotEmpty()) {
+                $ukuranIds = $pesanan->details->pluck('barang_ukuran_id')->unique()->values()->all();
+                $ukurans = $this->lockUkurans($ukuranIds);
+
+                foreach ($pesanan->details as $detail) {
+                    $ukuran = $ukurans->get($detail->barang_ukuran_id);
+                    if ($ukuran !== null) {
+                        $ukuran->stok = ($ukuran->stok ?? 0) + (int) $detail->kuantitas;
+                    }
+                }
+
+                $this->persistDirtyStocks($ukurans);
+            }
+
+            PesananDetail::query()->where('pesanan_id', $pesanan->id)->delete();
+
+            return (bool) $pesanan->delete();
+        });
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $items
+     * @param  Collection<string, BarangUkuran>  $ukurans
+     * @return array{0: int, 1: array<int, array<string, int|string>>}
+     */
+    private function buildDetailsAndDeductStock(array $items, Collection $ukurans, bool $shouldDeductStock): array
+    {
+        $totalHarga = 0;
+        $detailPayloads = [];
+
+        foreach ($items as $index => $item) {
+            $ukuran = $ukurans->get($item['barang_ukuran_id']);
+            $qty = (int) $item['kuantitas'];
+
+            if ($ukuran === null) {
+                throw ValidationException::withMessages([
+                    "items.{$index}.barang_ukuran_id" => 'Barang dan ukuran tidak ditemukan.',
+                ]);
+            }
+
+            $availableStock = (int) ($ukuran->stok ?? 0);
+            if ($shouldDeductStock && $availableStock < $qty) {
+                $label = trim(($ukuran->barang?->nama_barang ?? '').' - '.$ukuran->ukuran);
+
+                throw ValidationException::withMessages([
+                    "items.{$index}.kuantitas" => "Stok {$label} tersisa {$availableStock}, tidak mencukupi untuk {$qty}.",
+                ]);
+            }
+
+            $harga = (int) $ukuran->harga_jual;
+            $diskon = (int) ($ukuran->diskon ?? 0);
+            $subtotal = max(0, ($harga - $diskon) * $qty);
+            $totalHarga += $subtotal;
+
+            $detailPayloads[] = [
+                'barang_ukuran_id' => $ukuran->id,
+                'kuantitas' => $qty,
+                'harga' => $harga,
+                'diskon' => $diskon,
+                'subtotal' => $subtotal,
+            ];
+
+            if ($shouldDeductStock) {
+                $ukuran->stok = $availableStock - $qty;
+            }
+        }
+
+        return [$totalHarga, $detailPayloads];
+    }
+}

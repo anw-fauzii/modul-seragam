@@ -34,9 +34,5 @@ return [
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
     ],
-    'kepegawaian' => [
-        'url'     => env('PEGAWAI_API_URL'),
-        'api_key' => env('PEGAWAI_API_KEY'),
-    ],
 
 ];

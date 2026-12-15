@@ -48,7 +48,7 @@ class StokBarangController extends BaseSeragamController
 
     public function store(StokBarangRequest $request): RedirectResponse
     {
-        $this->service->store($request->validated());
+        $this->service->store($request->validated(), (int) $request->user()->getKey());
 
         return $this->redirectSuccess('admin.seragam.stok-barang.index', 'Mutasi stok barang berhasil dicatat.');
     }
@@ -57,7 +57,13 @@ class StokBarangController extends BaseSeragamController
     {
         $this->authorize('create', StokBarang::class);
 
-        $count = $this->service->storeBatch($request->validated('items'));
+        $validated = $request->validated();
+        $count = $this->service->storeBatch(
+            $validated['items'],
+            (string) ($validated['jenis'] ?? StokBarang::JENIS_RESTOCK),
+            $validated['keterangan'] ?? null,
+            (int) $request->user()->getKey()
+        );
 
         return $this->redirectSuccess(
             'admin.seragam.stok-barang.index',

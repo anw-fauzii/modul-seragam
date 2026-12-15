@@ -10,6 +10,7 @@ use App\Support\SeragamSize;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class StokBarangService extends BaseSeragamService
 {
@@ -70,21 +71,48 @@ class StokBarangService extends BaseSeragamService
                     : '-';
                 $barangHtml .= ' '.SeragamHtml::badge($item->barangUkuran?->ukuran ?? '-', 'secondary');
 
+                if ($item->keterangan !== null && $item->keterangan !== '') {
+                    $barangHtml .= '<div class="small text-muted">'.e($item->keterangan).'</div>';
+                }
+
+                $kartuLink = SeragamHtml::actionLink(
+                    route('admin.seragam.kartu-stok.index', ['barang_ukuran_id' => $item->barang_ukuran_id]),
+                    'Kartu Stok SKU',
+                    'fa fa-clipboard-list text-orange-500'
+                );
+
+                if ($item->opname_id !== null) {
+                    $aksiHtml = SeragamHtml::actionDropdown([
+                        SeragamHtml::actionLink(
+                            route('admin.seragam.stock-opname.show', $item->opname_id),
+                            'Lihat Berita Acara Opname',
+                            'fa fa-file-alt text-sky-500',
+                            'hover:bg-sky-50 hover:text-sky-600'
+                        ),
+                        $kartuLink,
+                    ]);
+                } else {
+                    $aksiHtml = SeragamHtml::resourceActions(
+                        $item,
+                        editRoute: route('admin.seragam.stok-barang.edit', $item),
+                        destroyRoute: route('admin.seragam.stok-barang.destroy', $item),
+                        extraLinks: [$kartuLink],
+                    );
+                }
+
                 return [
                     'created_at' => e($item->created_at?->format('d/m/Y H:i') ?? '-'),
-                    'barang_ukuran_id' => '<strong>'.e($item->barang_ukuran_id).'</strong>',
+                    'barang_ukuran_id' => '<a href="'.e(route('admin.seragam.kartu-stok.index', ['barang_ukuran_id' => $item->barang_ukuran_id])).'" class="font-weight-bold text-slate-800 hover:text-orange-600">'.e($item->barang_ukuran_id).'</a>',
                     'barang_ukuran' => $barangHtml,
                     'unit' => $barang ? SeragamHtml::statusBadge($barang->unit) : '-',
+                    'jenis' => SeragamHtml::badge($item->jenisLabel(), $item->jenisBadgeColor()),
                     'perubahan' => SeragamHtml::badge(
                         $item->stok >= 0 ? '+'.$item->stok : (string) $item->stok,
                         $item->stok >= 0 ? 'success' : 'danger'
                     ),
                     'stok_aktual' => SeragamHtml::stockPill($item->barangUkuran?->stok ?? 0),
-                    'aksi' => SeragamHtml::resourceActions(
-                        $item,
-                        editRoute: route('admin.seragam.stok-barang.edit', $item),
-                        destroyRoute: route('admin.seragam.stok-barang.destroy', $item),
-                    ),
+                    'petugas' => e($item->user?->name ?? '-'),
+                    'aksi' => $aksiHtml,
                 ];
             }
         );
@@ -101,11 +129,12 @@ class StokBarangService extends BaseSeragamService
         $jenis = trim((string) ($filters['jenis'] ?? ''));
 
         return StokBarang::query()
-            ->with(['barangUkuran.barang'])
+            ->with(['barangUkuran.barang', 'user:id,name'])
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $keyword = "%{$search}%";
                 $query->where(function (Builder $nested) use ($keyword): void {
                     $nested->where('barang_ukuran_id', 'like', $keyword)
+                        ->orWhere('keterangan', 'like', $keyword)
                         ->orWhereHas('barangUkuran', function (Builder $ukuranQuery) use ($keyword): void {
                             $ukuranQuery->where('ukuran', 'like', $keyword)
                                 ->orWhereHas('barang', fn (Builder $barangQuery): Builder => $barangQuery->where('nama_barang', 'like', $keyword));
@@ -116,7 +145,8 @@ class StokBarangService extends BaseSeragamService
                 $query->whereHas('barangUkuran.barang', fn (Builder $barangQuery): Builder => $barangQuery->where('unit', $unit));
             })
             ->when($jenis === 'masuk', fn (Builder $query): Builder => $query->where('stok', '>', 0))
-            ->when($jenis === 'keluar', fn (Builder $query): Builder => $query->where('stok', '<', 0));
+            ->when($jenis === 'keluar', fn (Builder $query): Builder => $query->where('stok', '<', 0))
+            ->when(array_key_exists($jenis, StokBarang::JENIS_LABELS), fn (Builder $query): Builder => $query->where('jenis', $jenis));
     }
 
     /**
@@ -138,31 +168,26 @@ class StokBarangService extends BaseSeragamService
                 ->each(static function (Barang $barang): void {
                     $barang->setRelation('ukurans', SeragamSize::sortCollection($barang->ukurans));
                 }),
-            'barangUkurans' => BarangUkuran::query()
-                ->with('barang')
-                ->orderBy('barang_id')
-                ->orderBy('ukuran')
-                ->get()
-                ->sort(static function (BarangUkuran $a, BarangUkuran $b): int {
-                    $cmpBarang = strcmp(
-                        ($a->barang?->unit ?? '').'|'.($a->barang?->nama_barang ?? $a->barang_id),
-                        ($b->barang?->unit ?? '').'|'.($b->barang?->nama_barang ?? $b->barang_id)
-                    );
-
-                    return $cmpBarang !== 0
-                        ? $cmpBarang
-                        : SeragamSize::compare((string) $a->ukuran, (string) $b->ukuran);
-                })
-                ->values(),
+            'barangUkurans' => SeragamSize::sortSkuList(
+                BarangUkuran::query()
+                    ->with('barang')
+                    ->orderBy('barang_id')
+                    ->orderBy('ukuran')
+                    ->get()
+            ),
+            'manualJenisOptions' => array_intersect_key(
+                StokBarang::JENIS_LABELS,
+                array_flip(StokBarang::MANUAL_JENIS)
+            ),
         ];
     }
 
     /**
      * @param  array<string, mixed>  $data
      */
-    public function store(array $data): StokBarang
+    public function store(array $data, ?int $userId = null): StokBarang
     {
-        return DB::transaction(static function () use ($data): StokBarang {
+        return DB::transaction(static function () use ($data, $userId): StokBarang {
             $ukuran = BarangUkuran::query()
                 ->lockForUpdate()
                 ->findOrFail($data['barang_ukuran_id']);
@@ -174,6 +199,9 @@ class StokBarangService extends BaseSeragamService
             return StokBarang::query()->create([
                 'barang_ukuran_id' => $ukuran->id,
                 'stok' => $delta,
+                'jenis' => (string) ($data['jenis'] ?? StokBarang::JENIS_MUTASI),
+                'keterangan' => $data['keterangan'] ?? null,
+                'user_id' => $userId,
             ]);
         });
     }
@@ -183,9 +211,13 @@ class StokBarangService extends BaseSeragamService
      *
      * @param  array<int, array<string, mixed>>  $items
      */
-    public function storeBatch(array $items): int
-    {
-        return DB::transaction(function () use ($items): int {
+    public function storeBatch(
+        array $items,
+        string $jenis = StokBarang::JENIS_RESTOCK,
+        ?string $keterangan = null,
+        ?int $userId = null
+    ): int {
+        return DB::transaction(function () use ($items, $jenis, $keterangan, $userId): int {
             $ukuranIds = array_values(array_unique(array_column($items, 'barang_ukuran_id')));
             $ukurans = $this->lockUkurans($ukuranIds);
 
@@ -203,6 +235,9 @@ class StokBarangService extends BaseSeragamService
                 StokBarang::query()->create([
                     'barang_ukuran_id' => $ukuran->id,
                     'stok' => $delta,
+                    'jenis' => $jenis,
+                    'keterangan' => $keterangan,
+                    'user_id' => $userId,
                 ]);
                 $count++;
             }
@@ -218,6 +253,12 @@ class StokBarangService extends BaseSeragamService
      */
     public function update(StokBarang $stokBarang, array $data): bool
     {
+        if ($stokBarang->opname_id !== null) {
+            throw ValidationException::withMessages([
+                'stok' => 'Mutasi stok hasil Stock Opname tidak dapat diubah secara manual.',
+            ]);
+        }
+
         return DB::transaction(function () use ($stokBarang, $data): bool {
             $oldUkuranId = $stokBarang->barang_ukuran_id;
             $newUkuranId = (string) $data['barang_ukuran_id'];
@@ -241,12 +282,20 @@ class StokBarangService extends BaseSeragamService
             return $stokBarang->update([
                 'barang_ukuran_id' => $newUkuranId,
                 'stok' => $newDelta,
+                'jenis' => (string) ($data['jenis'] ?? $stokBarang->jenis ?? StokBarang::JENIS_MUTASI),
+                'keterangan' => $data['keterangan'] ?? null,
             ]);
         });
     }
 
     public function delete(StokBarang $stokBarang): bool
     {
+        if ($stokBarang->opname_id !== null) {
+            throw ValidationException::withMessages([
+                'stok' => 'Mutasi stok hasil Stock Opname harus dibatalkan melalui penghapusan dokumen Opname.',
+            ]);
+        }
+
         return DB::transaction(static function () use ($stokBarang): bool {
             $ukuran = BarangUkuran::query()
                 ->lockForUpdate()

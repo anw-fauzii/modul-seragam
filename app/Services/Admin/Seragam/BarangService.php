@@ -119,7 +119,7 @@ class BarangService extends BaseSeragamService
             'kategori',
             'supplier',
             'ukurans' => static function ($query): void {
-                $query->withCount(['stokBarangs', 'pesananDetails', 'returDetails'])
+                $query->withCount(['stokBarangs', 'pesananDetails', 'returDetails', 'stockOpnameDetails'])
                     ->orderBy('ukuran');
             },
         ]);

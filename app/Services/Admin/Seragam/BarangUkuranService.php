@@ -183,16 +183,21 @@ class BarangUkuranService extends BaseSeragamService
                     : '-';
                 $barangHtml .= '<div class="small text-muted">'.e($item->barang?->kategori?->nama_kategori ?? '-').'</div>';
 
-                $extraLinks = $canRestock
-                    ? [
-                        SeragamHtml::actionLink(
-                            route('admin.seragam.stok-barang.create', ['barang_ukuran_id' => $item->id]),
-                            'Mutasi Stok',
-                            'fa fa-cubes text-emerald-500',
-                            'hover:bg-emerald-50 hover:text-emerald-600'
-                        ),
-                    ]
-                    : [];
+                $extraLinks = [
+                    SeragamHtml::actionLink(
+                        route('admin.seragam.kartu-stok.index', ['barang_ukuran_id' => $item->id]),
+                        'Kartu Stok',
+                        'fa fa-clipboard-list text-orange-500'
+                    ),
+                ];
+                if ($canRestock) {
+                    $extraLinks[] = SeragamHtml::actionLink(
+                        route('admin.seragam.stok-barang.create', ['barang_ukuran_id' => $item->id]),
+                        'Mutasi Stok',
+                        'fa fa-cubes text-emerald-500',
+                        'hover:bg-emerald-50 hover:text-emerald-600'
+                    );
+                }
 
                 return [
                     'id' => '<strong>'.e($item->id).'</strong>',
@@ -265,7 +270,7 @@ class BarangUkuranService extends BaseSeragamService
 
         $query = BarangUkuran::query()
             ->with(['barang.kategori', 'barang.supplier'])
-            ->withCount(['stokBarangs', 'pesananDetails', 'returDetails'])
+            ->withCount(['stokBarangs', 'pesananDetails', 'returDetails', 'stockOpnameDetails'])
             ->when($search !== '', function (Builder $builder) use ($search): void {
                 $keyword = "%{$search}%";
                 $builder->where(function (Builder $nested) use ($keyword): void {
@@ -343,7 +348,8 @@ class BarangUkuranService extends BaseSeragamService
     {
         $hasDependencies = $this->hasRelatedRecords($barangUkuran, 'stokBarangs', 'stok_barangs_count')
             || $this->hasRelatedRecords($barangUkuran, 'pesananDetails', 'pesanan_details_count')
-            || $this->hasRelatedRecords($barangUkuran, 'returDetails', 'retur_details_count');
+            || $this->hasRelatedRecords($barangUkuran, 'returDetails', 'retur_details_count')
+            || $this->hasRelatedRecords($barangUkuran, 'stockOpnameDetails', 'stock_opname_details_count');
 
         if ($hasDependencies) {
             return false;

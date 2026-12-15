@@ -11,9 +11,9 @@
     @yield('title', '<title>PION SERAGAM - Yayasan Prima Insani</title>')
 
     <!-- Meta SEO & Open Graph -->
-    <meta name="description" content="Sistem Informasi Kepegawaian Yayasan Prima Insani — Presensi, Pegawai, Kinerja, dan Kegiatan.">
+    <meta name="description" content="Sistem Manajemen Seragam Yayasan Prima Insani — Stok, Ukuran, Transaksi Pesanan, Retur, dan Laporan.">
     <meta property="og:title" content="PION SERAGAM Yayasan Prima Insani">
-    <meta property="og:description" content="Kelola absensi, data pegawai, kegiatan, dan kinerja yayasan secara modern dan terpadu.">
+    <meta property="og:description" content="Kelola stok, harga, transaksi pesanan, retur, statistik, dan laporan seragam yayasan secara terpadu.">
     <meta property="og:type" content="website">
     <link rel="icon" href="{{ asset('logo.png') }}" type="image/png">
 

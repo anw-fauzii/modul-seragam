@@ -13,7 +13,7 @@
             'harga_jual' => $ukuran->harga_jual,
             'diskon' => $ukuran->diskon ?? 0,
             'stok' => $ukuran->stok ?? 0,
-            'locked' => ((int) ($ukuran->stok_barangs_count ?? 0) + (int) ($ukuran->pesanan_details_count ?? 0) + (int) ($ukuran->retur_details_count ?? 0)) > 0,
+            'locked' => ((int) ($ukuran->stok_barangs_count ?? 0) + (int) ($ukuran->pesanan_details_count ?? 0) + (int) ($ukuran->retur_details_count ?? 0) + (int) ($ukuran->stock_opname_details_count ?? 0)) > 0,
         ])->all();
 
         $rows = old('rows', $defaultRows);

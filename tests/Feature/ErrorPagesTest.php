@@ -84,7 +84,7 @@ class ErrorPagesTest extends TestCase
         $this->assertStringContainsString(route('login'), $guestHtml);
 
         $user = new User([
-            'name' => 'Penguji Sarpras',
+            'name' => 'Penguji Seragam',
             'email' => 'penguji@primainsani.sch.id',
         ]);
         $this->actingAs($user);

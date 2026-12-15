@@ -91,6 +91,28 @@ class SeragamSize
         return $ukurans->sort(static fn (BarangUkuran $a, BarangUkuran $b): int => self::compare((string) $a->ukuran, (string) $b->ukuran))->values();
     }
 
+    /**
+     * Mengurutkan daftar BarangUkuran berdasarkan unit, nama barang, dan urutan ukuran natural.
+     *
+     * @template TCollection of Collection<int|string, BarangUkuran>
+     *
+     * @param  TCollection  $ukurans
+     * @return TCollection
+     */
+    public static function sortSkuList(Collection $ukurans): Collection
+    {
+        return $ukurans->sort(static function (BarangUkuran $a, BarangUkuran $b): int {
+            $cmpBarang = strcmp(
+                ($a->barang?->unit ?? '').'|'.($a->barang?->nama_barang ?? $a->barang_id),
+                ($b->barang?->unit ?? '').'|'.($b->barang?->nama_barang ?? $b->barang_id)
+            );
+
+            return $cmpBarang !== 0
+                ? $cmpBarang
+                : self::compare((string) $a->ukuran, (string) $b->ukuran);
+        })->values();
+    }
+
     public static function compare(string $a, string $b): int
     {
         $ka = self::sortTuple($a);

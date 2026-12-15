@@ -63,6 +63,14 @@ class BarangUkuran extends Model
         return $this->hasMany(ReturDetail::class, 'barang_ukuran_id', 'id');
     }
 
+    /**
+     * @return HasMany<StockOpnameDetail, $this>
+     */
+    public function stockOpnameDetails(): HasMany
+    {
+        return $this->hasMany(StockOpnameDetail::class, 'barang_ukuran_id', 'id');
+    }
+
     public function hargaSetelahDiskon(): int
     {
         return max(0, $this->harga_jual - ($this->diskon ?? 0));

@@ -7,6 +7,7 @@ use App\Models\Admin\Seragam\BarangUkuran;
 use App\Models\Admin\Seragam\Kategori;
 use App\Models\Admin\Seragam\Pesanan;
 use App\Models\Admin\Seragam\Retur;
+use App\Models\Admin\Seragam\StockOpname;
 use App\Models\Admin\Seragam\StokBarang;
 use App\Models\Admin\Seragam\Supplier;
 use App\Policies\Admin\Seragam\BarangPolicy;
@@ -14,6 +15,7 @@ use App\Policies\Admin\Seragam\BarangUkuranPolicy;
 use App\Policies\Admin\Seragam\KategoriPolicy;
 use App\Policies\Admin\Seragam\PesananPolicy;
 use App\Policies\Admin\Seragam\ReturPolicy;
+use App\Policies\Admin\Seragam\StockOpnamePolicy;
 use App\Policies\Admin\Seragam\StokBarangPolicy;
 use App\Policies\Admin\Seragam\SupplierPolicy;
 use Illuminate\Database\Eloquent\Model;
@@ -30,6 +32,7 @@ class AppServiceProvider extends ServiceProvider
         Barang::class => BarangPolicy::class,
         BarangUkuran::class => BarangUkuranPolicy::class,
         StokBarang::class => StokBarangPolicy::class,
+        StockOpname::class => StockOpnamePolicy::class,
         Pesanan::class => PesananPolicy::class,
         Retur::class => ReturPolicy::class,
     ];

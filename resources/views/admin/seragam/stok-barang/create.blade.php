@@ -51,7 +51,7 @@
                         @csrf
 
                         <div class="row align-items-end">
-                            <div class="col-md-6">
+                            <div class="col-md-4">
                                 <div class="position-relative form-group">
                                     <label for="batch_barang_id">Pilih Barang <span class="text-danger">*</span></label>
                                     <select name="barang_id" id="batch_barang_id"
@@ -68,7 +68,21 @@
                                 </div>
                             </div>
 
-                            <div class="col-md-6">
+                            <div class="col-md-3">
+                                <div class="position-relative form-group">
+                                    <label for="batch_jenis">Jenis Mutasi</label>
+                                    <select name="jenis" id="batch_jenis"
+                                        data-searchable-select data-placeholder="Pilih Jenis"
+                                        class="form-select @error('jenis') border-red-500 @enderror">
+                                        @foreach ($manualJenisOptions ?? [] as $kode => $label)
+                                            <option value="{{ $kode }}" @selected(old('jenis', \App\Models\Admin\Seragam\StokBarang::JENIS_RESTOCK) === $kode)>{{ $label }}</option>
+                                        @endforeach
+                                    </select>
+                                    <x-seragam.field-error name="jenis" />
+                                </div>
+                            </div>
+
+                            <div class="col-md-5">
                                 <div class="position-relative form-group">
                                     <label for="bulkStokDelta">Isi Cepat Mutasi ke Semua Ukuran</label>
                                     <div class="d-flex gap-2">
@@ -80,6 +94,19 @@
                                             Reset 0
                                         </button>
                                     </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-12">
+                                <div class="position-relative form-group">
+                                    <label for="batch_keterangan">Keterangan / Surat Jalan Supplier</label>
+                                    <input type="text" name="keterangan" id="batch_keterangan" maxlength="255"
+                                        class="form-control @error('keterangan') border-red-500 @enderror"
+                                        placeholder="Contoh: Restock awal semester dari CV. Seragam"
+                                        value="{{ old('keterangan') }}">
+                                    <x-seragam.field-error name="keterangan" />
                                 </div>
                             </div>
                         </div>

@@ -1,4 +1,4 @@
-// Modern Antigravity Tailwind UI Controller for Kepegawaian SIPIT
+// Modern Antigravity Tailwind UI Controller for PION Seragam
 
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Mobile Sidebar Toggle & Overlay

@@ -129,22 +129,13 @@ class PesananService extends BaseSeragamService
             $siswas->prepend($editingSiswa);
         }
 
-        $barangUkurans = BarangUkuran::query()
-            ->with('barang')
-            ->orderBy('barang_id')
-            ->orderBy('ukuran')
-            ->get()
-            ->sort(static function (BarangUkuran $a, BarangUkuran $b): int {
-                $cmpBarang = strcmp(
-                    ($a->barang?->unit ?? '').'|'.($a->barang?->nama_barang ?? $a->barang_id),
-                    ($b->barang?->unit ?? '').'|'.($b->barang?->nama_barang ?? $b->barang_id)
-                );
-
-                return $cmpBarang !== 0
-                    ? $cmpBarang
-                    : SeragamSize::compare((string) $a->ukuran, (string) $b->ukuran);
-            })
-            ->values();
+        $barangUkurans = SeragamSize::sortSkuList(
+            BarangUkuran::query()
+                ->with('barang')
+                ->orderBy('barang_id')
+                ->orderBy('ukuran')
+                ->get()
+        );
 
         return [
             'siswas' => $siswas,

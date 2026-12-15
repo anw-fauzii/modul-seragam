@@ -3,14 +3,12 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
-use App\Models\Admin\DataMaster\Karyawan;
 use App\Models\Admin\Seragam\Pesanan;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Http;
@@ -58,14 +56,6 @@ class User extends Authenticatable
 
             return false;
         }
-    }
-
-    /**
-     * Relasi ke profil kepegawaian karyawan.
-     */
-    public function karyawan(): HasOne
-    {
-        return $this->hasOne(Karyawan::class, 'nipy', 'no_induk');
     }
 
     /**

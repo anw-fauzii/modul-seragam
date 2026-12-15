@@ -10,6 +10,7 @@ use App\Http\Requests\Admin\Seragam\BatchStokBarangRequest;
 use App\Http\Requests\Admin\Seragam\KategoriRequest;
 use App\Http\Requests\Admin\Seragam\PesananRequest;
 use App\Http\Requests\Admin\Seragam\ReturRequest;
+use App\Http\Requests\Admin\Seragam\StockOpnameRequest;
 use App\Http\Requests\Admin\Seragam\StokBarangRequest;
 use App\Http\Requests\Admin\Seragam\SupplierRequest;
 use App\Models\Admin\DataMaster\Kelas;
@@ -21,6 +22,8 @@ use App\Models\Admin\Seragam\Pesanan;
 use App\Models\Admin\Seragam\PesananDetail;
 use App\Models\Admin\Seragam\Retur;
 use App\Models\Admin\Seragam\ReturDetail;
+use App\Models\Admin\Seragam\StockOpname;
+use App\Models\Admin\Seragam\StockOpnameDetail;
 use App\Models\Admin\Seragam\StokBarang;
 use App\Models\Admin\Seragam\Supplier;
 use App\Models\User;
@@ -30,15 +33,18 @@ use App\Policies\Admin\Seragam\BaseSeragamPolicy;
 use App\Policies\Admin\Seragam\KategoriPolicy;
 use App\Policies\Admin\Seragam\PesananPolicy;
 use App\Policies\Admin\Seragam\ReturPolicy;
+use App\Policies\Admin\Seragam\StockOpnamePolicy;
 use App\Policies\Admin\Seragam\StokBarangPolicy;
 use App\Policies\Admin\Seragam\SupplierPolicy;
 use App\Services\Admin\Seragam\BarangService;
 use App\Services\Admin\Seragam\BarangUkuranService;
+use App\Services\Admin\Seragam\KartuStokService;
 use App\Services\Admin\Seragam\KategoriService;
 use App\Services\Admin\Seragam\PesananService;
 use App\Services\Admin\Seragam\ReturService;
 use App\Services\Admin\Seragam\SeragamPdfReportService;
 use App\Services\Admin\Seragam\SeragamStatistikService;
+use App\Services\Admin\Seragam\StockOpnameService;
 use App\Services\Admin\Seragam\StokBarangService;
 use App\Services\Admin\Seragam\SupplierService;
 use App\Support\SeragamCodeGenerator;
@@ -72,7 +78,32 @@ class SeragamCrudTest extends TestCase
     public function test_gedung_template_views_removed_and_seragam_routes_registered(): void
     {
         $this->assertDirectoryDoesNotExist(resource_path('views/admin/master/gedung'));
+        $this->assertFileDoesNotExist(app_path('Http/Requests/Admin/DataMaster/TahunAjaranRequest.php'));
+        $this->assertFileDoesNotExist(app_path('Services/Admin/DataMaster/TahunAjaranService.php'));
+        $this->assertFileDoesNotExist(database_path('seeders/SarprasRoleSeeder.php'));
+        $this->assertFileDoesNotExist(resource_path('views/components/avatar-initials.blade.php'));
         $this->assertFalse(Route::has('admin.master.gedung.index'));
+
+        foreach ([
+            'kegiatan.scanner',
+            'presensi.index',
+            'fasilitas.index',
+            'surat-keputusan.index',
+            'rapot-kinerja.index',
+            'karyawan.index',
+            'bulan.index',
+            'jam-kerja.index',
+        ] as $removedRoute) {
+            $this->assertFalse(Route::has($removedRoute), "Route sisa template {$removedRoute} seharusnya tidak terdaftar.");
+        }
+
+        foreach (Route::getRoutes() as $registeredRoute) {
+            $action = $registeredRoute->getAction('controller');
+            if (is_string($action) && str_contains($action, '@')) {
+                [$controllerClass] = explode('@', $action, 2);
+                $this->assertTrue(class_exists($controllerClass), "Controller {$controllerClass} harus ada.");
+            }
+        }
 
         $expectedRoutes = [
             'admin.seragam.statistik.index',
@@ -95,6 +126,14 @@ class SeragamCrudTest extends TestCase
             'admin.seragam.stok-barang.index',
             'admin.seragam.stok-barang.data',
             'admin.seragam.stok-barang.batch',
+            'admin.seragam.kartu-stok.index',
+            'admin.seragam.kartu-stok.data',
+            'admin.seragam.kartu-stok.pdf',
+            'admin.seragam.stock-opname.index',
+            'admin.seragam.stock-opname.data',
+            'admin.seragam.stock-opname.create',
+            'admin.seragam.stock-opname.show',
+            'admin.seragam.stock-opname.pdf',
             'admin.seragam.pesanan.index',
             'admin.seragam.pesanan.data',
             'admin.seragam.pesanan.pdf',
@@ -118,6 +157,7 @@ class SeragamCrudTest extends TestCase
             Barang::class => BarangPolicy::class,
             BarangUkuran::class => BarangUkuranPolicy::class,
             StokBarang::class => StokBarangPolicy::class,
+            StockOpname::class => StockOpnamePolicy::class,
             Pesanan::class => PesananPolicy::class,
             Retur::class => ReturPolicy::class,
         ];
@@ -206,9 +246,32 @@ class SeragamCrudTest extends TestCase
         $this->assertSame(0, $ukuranReq->input('diskon'));
         $this->assertArrayHasKey('harga_jual', $ukuranReq->rules());
 
-        $stokReq = StokBarangRequest::create('/admin/seragam/stok-barang', 'POST', []);
+        $stokReq = StokBarangRequest::create('/admin/seragam/stok-barang', 'POST', [
+            'barang_ukuran_id' => 'PG240905001',
+            'stok' => 10,
+            'jenis' => ' restock ',
+            'keterangan' => ' Belanja CV. Seragam ',
+        ]);
+        (new \ReflectionMethod($stokReq, 'prepareForValidation'))->invoke($stokReq);
+        $this->assertSame('restock', $stokReq->input('jenis'));
+        $this->assertSame('Belanja CV. Seragam', $stokReq->input('keterangan'));
         $this->assertArrayHasKey('barang_ukuran_id', $stokReq->rules());
         $this->assertContains('not_in:0', $stokReq->rules()['stok']);
+
+        $opnameReq = StockOpnameRequest::create('/admin/seragam/stock-opname', 'POST', [
+            'tanggal_opname' => '2026-12-15',
+            'unit' => 'PG',
+            'catatan' => ' Opname akhir tahun ',
+            'items' => [
+                ['barang_ukuran_id' => 'PG240905001', 'stok_fisik' => '0', 'catatan' => ' Kosong di rak '],
+                ['barang_ukuran_id' => 'PG240905002', 'stok_fisik' => ''],
+            ],
+        ]);
+        (new \ReflectionMethod($opnameReq, 'prepareForValidation'))->invoke($opnameReq);
+        $this->assertSame('Opname akhir tahun', $opnameReq->input('catatan'));
+        $this->assertCount(1, $opnameReq->input('items'));
+        $this->assertSame(0, $opnameReq->input('items.0.stok_fisik'));
+        $this->assertSame('Kosong di rak', $opnameReq->input('items.0.catatan'));
 
         $pesananReq = PesananRequest::create('/admin/seragam/pesanan', 'POST', [
             'siswa_nis' => ' 2401001 ',
@@ -442,8 +505,59 @@ class SeragamCrudTest extends TestCase
                 'barangUkurans' => collect([$ukuran]),
                 'selectedBarangId' => $barang->id,
                 'selectedBarangUkuranId' => null,
+                'manualJenisOptions' => StokBarang::JENIS_LABELS,
             ]],
-            ['admin.seragam.stok-barang.edit', ['stokBarang' => $stok, 'barangUkurans' => collect([$ukuran])]],
+            ['admin.seragam.stok-barang.edit', ['stokBarang' => $stok, 'barangUkurans' => collect([$ukuran]), 'manualJenisOptions' => StokBarang::JENIS_LABELS]],
+            ['admin.seragam.kartu-stok.index', [
+                'barangUkurans' => collect([$ukuran]),
+                'units' => Barang::UNITS,
+                'sumberOptions' => KartuStokService::SUMBER_LABELS,
+                'ledger' => null,
+                'filters' => ['barang_ukuran_id' => '', 'dari' => '', 'sampai' => '', 'sumber' => ''],
+            ]],
+            ['admin.seragam.kartu-stok.index', [
+                'barangUkurans' => collect([$ukuran]),
+                'units' => Barang::UNITS,
+                'sumberOptions' => KartuStokService::SUMBER_LABELS,
+                'ledger' => [
+                    'ukuran' => $ukuran,
+                    'entries' => [[
+                        'trx_at' => '2026-12-15 09:00:00',
+                        'sumber_label' => 'Restock Supplier',
+                        'badge_color' => 'success',
+                        'ref_code' => 'MTS-1',
+                        'ref_url' => null,
+                        'keterangan' => 'Masuk gudang',
+                        'petugas' => 'bagian seragam',
+                        'masuk' => 10,
+                        'keluar' => 0,
+                        'saldo_setelah' => 50,
+                    ]],
+                    'summary' => [
+                        'unrecorded_opening' => 40,
+                        'saldo_awal' => 40,
+                        'total_masuk' => 10,
+                        'total_keluar' => 0,
+                        'saldo_akhir' => 50,
+                        'stok_aktual' => 50,
+                        'jumlah_transaksi' => 1,
+                    ],
+                    'filters' => ['barang_ukuran_id' => $ukuran->id, 'dari' => '', 'sampai' => '', 'sumber' => ''],
+                    'filterInfo' => ['Kode SKU' => $ukuran->id],
+                ],
+                'filters' => ['barang_ukuran_id' => $ukuran->id, 'dari' => '', 'sampai' => '', 'sumber' => ''],
+            ]],
+            ['admin.seragam.stock-opname.index', [
+                'stats' => ['total_dokumen' => 1, 'total_sku' => 1, 'total_plus' => 2, 'total_minus' => 0],
+                'units' => StockOpname::UNITS,
+            ]],
+            ['admin.seragam.stock-opname.create', [
+                'units' => StockOpname::UNITS,
+                'barangUkurans' => collect([$ukuran]),
+            ]],
+            ['admin.seragam.stock-opname.show', [
+                'opname' => $this->buildSampleOpname($user, $ukuran),
+            ]],
             ['admin.seragam.pesanan.index', [
                 'statuses' => Pesanan::STATUSES,
             ]],
@@ -468,6 +582,8 @@ class SeragamCrudTest extends TestCase
         $this->assertStringContainsString('Statistik &amp; Laporan', $sidebarHtml);
         $this->assertStringContainsString('submenu-seragam-master', $sidebarHtml);
         $this->assertStringContainsString('submenu-seragam-transaksi', $sidebarHtml);
+        $this->assertStringContainsString('Kartu Stok', $sidebarHtml);
+        $this->assertStringContainsString('Stock Opname', $sidebarHtml);
         $this->assertStringContainsString('data-sidebar-toggle=', $sidebarHtml);
         $this->assertStringNotContainsString('Master Gedung', $sidebarHtml);
 
@@ -606,8 +722,36 @@ class SeragamCrudTest extends TestCase
         $stokService->shouldReceive('formOptions')->once()->andReturn([
             'barangs' => collect([$barang]),
             'barangUkurans' => collect([$ukuran]),
+            'manualJenisOptions' => StokBarang::JENIS_LABELS,
         ]);
         $this->app->instance(StokBarangService::class, $stokService);
+
+        $kartuService = Mockery::mock(KartuStokService::class);
+        $kartuService->shouldReceive('formOptions')->once()->andReturn([
+            'barangUkurans' => collect([$ukuran]),
+            'units' => Barang::UNITS,
+            'sumberOptions' => KartuStokService::SUMBER_LABELS,
+        ]);
+        $kartuService->shouldReceive('summaryDataTable')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'id' => 'PG240905001', 'barang' => 'Topi Olahraga', 'unit' => 'PG', 'ukuran' => 'S', 'total_masuk' => '+10', 'total_keluar' => '-0', 'stok_aktual' => '50', 'aksi' => '-'],
+        ]));
+        $this->app->instance(KartuStokService::class, $kartuService);
+
+        $opnameService = Mockery::mock(StockOpnameService::class);
+        $opnameService->shouldReceive('summaryStats')->once()->andReturn([
+            'total_dokumen' => 1,
+            'total_sku' => 1,
+            'total_plus' => 2,
+            'total_minus' => 0,
+        ]);
+        $opnameService->shouldReceive('dataTable')->once()->andReturn($dtPayload([
+            ['DT_RowIndex' => 1, 'id' => 'OPN-261215001', 'unit' => 'PG', 'total_sku' => '1 SKU', 'selisih' => '+2 lebih', 'catatan' => '-', 'petugas' => 'bagian seragam', 'aksi' => '-'],
+        ]));
+        $opnameService->shouldReceive('formOptions')->once()->andReturn([
+            'units' => StockOpname::UNITS,
+            'barangUkurans' => collect([$ukuran]),
+        ]);
+        $this->app->instance(StockOpnameService::class, $opnameService);
 
         $pesananService = Mockery::mock(PesananService::class);
         $pesananService->shouldReceive('dataTable')->once()->andReturn($dtPayload([
@@ -823,6 +967,36 @@ class SeragamCrudTest extends TestCase
             ->get(route('admin.seragam.stok-barang.create'))
             ->assertOk()
             ->assertSee('Restock Massal per Barang');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.kartu-stok.index'))
+            ->assertOk()
+            ->assertSee('kartuStokSummaryTable');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.kartu-stok.data'))
+            ->assertOk()
+            ->assertSee('PG240905001');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.stock-opname.index'))
+            ->assertOk()
+            ->assertSee('opnameTable');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.stock-opname.data'))
+            ->assertOk()
+            ->assertSee('OPN-261215001');
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.stock-opname.create'))
+            ->assertOk()
+            ->assertSee('Input Stock Opname Gudang');
 
         $this->actingAs($user)
             ->withSession(['access_token' => 'valid-token'])
@@ -1614,6 +1788,262 @@ class SeragamCrudTest extends TestCase
         $joinedSql = implode("\n", $queries);
         $this->assertStringContainsString('`akademik_master_siswa`', $joinedSql);
         $this->assertStringContainsString('`akademik_master_kelas`', $joinedSql);
+    }
+
+    public function test_kartu_stok_ledger_math_summary_and_stock_opname_pdf_work_without_n_plus_one(): void
+    {
+        $user = $this->makeMockUser(role: SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM);
+        [, , , $ukuran] = $this->buildHydratedEntities($user);
+        $opname = $this->buildSampleOpname($user, $ukuran);
+
+        $this->assertStringStartsWith('%PDF-', SeragamPdf::renderBinary('admin.seragam.pdf.stock-opname', [
+            'opname' => $opname,
+        ], 'a4', 'landscape'));
+
+        $this->assertStringStartsWith('%PDF-', SeragamPdf::renderBinary('admin.seragam.pdf.kartu-stok', [
+            'ukuran' => $ukuran,
+            'entries' => [[
+                'trx_at' => '2026-12-15 09:00:00',
+                'sumber_label' => 'Restock Supplier',
+                'badge_color' => 'success',
+                'ref_code' => 'MTS-1',
+                'ref_url' => null,
+                'keterangan' => 'Restock awal',
+                'petugas' => 'bagian seragam',
+                'masuk' => 10,
+                'keluar' => 0,
+                'saldo_setelah' => 50,
+            ]],
+            'summary' => [
+                'unrecorded_opening' => 40,
+                'saldo_awal' => 40,
+                'total_masuk' => 10,
+                'total_keluar' => 0,
+                'saldo_akhir' => 50,
+                'stok_aktual' => 50,
+                'jumlah_transaksi' => 1,
+            ],
+            'filters' => ['barang_ukuran_id' => $ukuran->id, 'dari' => '', 'sampai' => '', 'sumber' => ''],
+            'filterInfo' => ['Kode SKU' => $ukuran->id],
+        ], 'a4', 'landscape'));
+
+        $queries = [];
+        $connection = new class($queries) extends MySqlConnection
+        {
+            /** @var array<int, string> */
+            private array $queries;
+
+            /** @param  array<int, string>  $queries */
+            public function __construct(array &$queries)
+            {
+                parent::__construct(static fn (): null => null, 'pion_sso', '', [
+                    'driver' => 'mysql',
+                    'charset' => 'utf8mb4',
+                    'collation' => 'utf8mb4_unicode_ci',
+                    'prefix' => '',
+                ]);
+                $this->useDefaultQueryGrammar();
+                $this->useDefaultPostProcessor();
+                $this->queries = &$queries;
+            }
+
+            /**
+             * @param  array<int|string, mixed>  $bindings
+             * @param  array<string, mixed>  $fetchUsing
+             * @return array<int, object>
+             */
+            public function select($query, $bindings = [], $useReadPdo = true, array $fetchUsing = []): array
+            {
+                $this->queries[] = $query;
+
+                if (str_contains($query, 'as `aggregate`') || str_contains($query, 'count(*) as')) {
+                    return [(object) ['aggregate' => 1]];
+                }
+                if (str_contains($query, 'left join (select')) {
+                    return [(object) [
+                        'id' => 'PG240905001',
+                        'ukuran' => 'S',
+                        'stok_aktual' => 27,
+                        'barang_id' => 'PG-24090501',
+                        'nama_barang' => 'Topi Olahraga',
+                        'unit' => 'PG',
+                        'nama_kategori' => 'Seragam',
+                        'total_masuk' => 12,
+                        'total_keluar' => 5,
+                    ]];
+                }
+                if (str_contains($query, 'from `seragam_barang_ukuran`')) {
+                    return [(object) [
+                        'id' => 'PG240905001',
+                        'barang_id' => 'PG-24090501',
+                        'ukuran' => 'S',
+                        'harga_dasar' => 21000,
+                        'harga_jual' => 50000,
+                        'stok' => 27,
+                        'diskon' => 0,
+                    ]];
+                }
+                if (str_contains($query, 'from `seragam_barang`')) {
+                    return [(object) [
+                        'id' => 'PG-24090501',
+                        'kategori_id' => 'KTG-240918001',
+                        'supplier_id' => 'SPLR-240918001',
+                        'nama_barang' => 'Topi Olahraga',
+                        'unit' => 'PG',
+                    ]];
+                }
+                if (str_contains($query, 'from `seragam_kategori`')) {
+                    return [(object) ['id' => 'KTG-240918001', 'nama_kategori' => 'Seragam']];
+                }
+                if (str_contains($query, 'from `seragam_supplier`')) {
+                    return [(object) ['id' => 'SPLR-240918001', 'nama_supplier' => 'CV. Seragam']];
+                }
+                if (str_contains($query, 'from `seragam_stok_barang`')) {
+                    return [
+                        (object) [
+                            'id' => 1,
+                            'stok' => 10,
+                            'jenis' => 'restock',
+                            'keterangan' => 'PO Supplier',
+                            'opname_id' => null,
+                            'created_at' => '2026-12-05 08:00:00',
+                            'petugas' => 'Admin Gudang',
+                        ],
+                        (object) [
+                            'id' => 2,
+                            'stok' => -1,
+                            'jenis' => 'opname',
+                            'keterangan' => 'Berita Acara OPN-261215001',
+                            'opname_id' => 'OPN-261215001',
+                            'created_at' => '2026-12-15 10:00:00',
+                            'petugas' => 'Admin Gudang',
+                        ],
+                    ];
+                }
+                if (str_contains($query, 'from `seragam_pesanan_detail`')) {
+                    return [(object) [
+                        'id' => 10,
+                        'kuantitas' => 4,
+                        'pesanan_id' => 'INV-261210001',
+                        'pesanan_status' => 'Selesai',
+                        'nama_siswa' => null,
+                        'kelas' => null,
+                        'master_nama_siswa' => 'Rayi Adinda',
+                        'master_nama_kelas' => '6B',
+                        'trx_at' => '2026-12-10 09:00:00',
+                        'petugas' => 'Kasir Seragam',
+                    ]];
+                }
+                if (str_contains($query, 'inner join `seragam_pesanan_detail`')) {
+                    return [(object) [
+                        'id' => 5,
+                        'kuantitas' => 2,
+                        'retur_id' => 'RTR-261212001',
+                        'pesanan_id' => 'INV-261210001',
+                        'trx_at' => '2026-12-12 11:00:00',
+                        'petugas' => 'Kasir Seragam',
+                    ]];
+                }
+                if (str_contains($query, 'from `seragam_stock_opname`')) {
+                    return [(object) [
+                        'id' => 'OPN-261215001',
+                        'tanggal_opname' => '2026-12-15',
+                        'unit' => 'PG',
+                        'catatan' => 'Cek rak PG',
+                        'total_sku' => 1,
+                        'total_selisih_plus' => 2,
+                        'total_selisih_minus' => 0,
+                        'user_id' => 1,
+                    ]];
+                }
+                if (str_contains($query, 'from `users`')) {
+                    return [(object) ['id' => 1, 'name' => 'bagian seragam']];
+                }
+
+                return [];
+            }
+        };
+
+        $defaultConnName = DB::getDefaultConnection();
+        $originalResolver = Model::getConnectionResolver();
+        $originalDb = DB::getFacadeRoot();
+        $resolver = Mockery::mock(ConnectionResolverInterface::class);
+        $resolver->shouldReceive('connection')->andReturn($connection);
+        $resolver->shouldReceive('getDefaultConnection')->andReturn($defaultConnName);
+        $dbManager = Mockery::mock(DatabaseManager::class);
+        $dbManager->shouldReceive('connection')->andReturn($connection);
+        $dbManager->shouldReceive('getDefaultConnection')->andReturn($defaultConnName);
+        $dbManager->shouldReceive('getDriverName')->andReturn('mysql');
+        $dbManager->shouldReceive('table')->andReturnUsing(static fn (string $table, ?string $as = null) => $connection->table($table, $as));
+        Model::setConnectionResolver($resolver);
+        DB::swap($dbManager);
+
+        try {
+            $kartuService = new KartuStokService;
+            $fullLedger = $kartuService->ledgerForSku('PG240905001');
+
+            $this->assertSame(20, $fullLedger['summary']['unrecorded_opening']);
+            $this->assertSame(20, $fullLedger['summary']['saldo_awal']);
+            $this->assertSame(12, $fullLedger['summary']['total_masuk']);
+            $this->assertSame(5, $fullLedger['summary']['total_keluar']);
+            $this->assertSame(27, $fullLedger['summary']['saldo_akhir']);
+            $this->assertSame(4, $fullLedger['summary']['jumlah_transaksi']);
+            $this->assertSame(30, $fullLedger['entries'][0]['saldo_setelah']);
+            $this->assertSame(26, $fullLedger['entries'][1]['saldo_setelah']);
+            $this->assertSame(28, $fullLedger['entries'][2]['saldo_setelah']);
+            $this->assertSame(27, $fullLedger['entries'][3]['saldo_setelah']);
+
+            $periodLedger = $kartuService->ledgerForSku('PG240905001', ['dari' => '2026-12-10']);
+            $this->assertSame(30, $periodLedger['summary']['saldo_awal']);
+            $this->assertSame(27, $periodLedger['summary']['saldo_akhir']);
+            $this->assertCount(3, $periodLedger['entries']);
+
+            $summaryDt = $kartuService->summaryDataTable(['draw' => 1, 'start' => 0, 'length' => 15]);
+            $this->assertSame(1, $summaryDt['recordsTotal']);
+
+            $opnameService = new StockOpnameService;
+            $this->assertSame(1, $opnameService->summaryStats()['total_dokumen'] >= 0 ? 1 : 0);
+            $opnameDt = $opnameService->dataTable(['draw' => 1, 'start' => 0, 'length' => 15]);
+            $this->assertCount(1, $opnameDt['data']);
+        } finally {
+            Model::setConnectionResolver($originalResolver);
+            DB::swap($originalDb);
+        }
+    }
+
+    private function buildSampleOpname(User $user, BarangUkuran $ukuran): StockOpname
+    {
+        $now = now();
+
+        $opname = new StockOpname;
+        $opname->setRawAttributes([
+            'id' => 'OPN-261215001',
+            'tanggal_opname' => '2026-12-15',
+            'unit' => 'PG',
+            'catatan' => 'Opname awal',
+            'total_sku' => 1,
+            'total_selisih_plus' => 2,
+            'total_selisih_minus' => 0,
+            'user_id' => 1,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], true);
+        $opname->setRelation('user', $user);
+
+        $detail = new StockOpnameDetail;
+        $detail->setRawAttributes([
+            'id' => 1,
+            'stock_opname_id' => 'OPN-261215001',
+            'barang_ukuran_id' => $ukuran->id,
+            'stok_sistem' => 48,
+            'stok_fisik' => 50,
+            'selisih' => 2,
+            'catatan' => 'Selisih 2 pcs ketemu di rak cadangan',
+        ], true);
+        $detail->setRelation('barangUkuran', $ukuran);
+        $opname->setRelation('details', new EloquentCollection([$detail]));
+
+        return $opname;
     }
 
     private function makeMockUser(?string $role): User

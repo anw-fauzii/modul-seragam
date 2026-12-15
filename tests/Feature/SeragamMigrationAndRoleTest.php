@@ -66,17 +66,18 @@ class SeragamMigrationAndRoleTest extends TestCase
 
     public function test_seragam_migrations_compile_exact_mysql_ddl_and_rollback(): void
     {
-        $connection = new MySqlConnection(
-            static fn (): null => null,
-            'pion_sso',
-            '',
-            [
-                'driver' => 'mysql',
-                'charset' => 'utf8mb4',
-                'collation' => 'utf8mb4_unicode_ci',
-                'prefix' => '',
-            ]
-        );
+        $connection = new class(static fn (): null => null, 'pion_sso', '', ['driver' => 'mysql', 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci', 'prefix' => '']) extends MySqlConnection
+        {
+            public function isMaria(): bool
+            {
+                return false;
+            }
+
+            public function getServerVersion(): string
+            {
+                return '8.0.0';
+            }
+        };
         $connection->useDefaultSchemaGrammar();
 
         $originalSchema = Schema::getFacadeRoot();
@@ -220,6 +221,28 @@ class SeragamMigrationAndRoleTest extends TestCase
             'alter table `seragam_pesanan` modify `nama_siswa` varchar(255) not null',
             'alter table `seragam_pesanan` modify `kelas` varchar(255) not null',
         ], $alterDown);
+
+        $opnameMigrationFile = database_path('migrations/2026_12_15_093500_add_opname_and_audit_columns_to_seragam_stok_tables.php');
+        $this->assertFileExists($opnameMigrationFile);
+        $opnameMigration = require $opnameMigrationFile;
+        $originalSchema3 = Schema::getFacadeRoot();
+        Schema::swap($connection->getSchemaBuilder());
+        try {
+            $opnameUp = array_column($connection->pretend(static fn () => $opnameMigration->up()), 'query');
+            $opnameDown = array_column($connection->pretend(static fn () => $opnameMigration->down()), 'query');
+        } finally {
+            Schema::swap($originalSchema3);
+        }
+
+        $joinedOpnameUp = implode("\n", $opnameUp);
+        $this->assertStringContainsString('create table `seragam_stock_opname`', $joinedOpnameUp);
+        $this->assertStringContainsString('create table `seragam_stock_opname_detail`', $joinedOpnameUp);
+        $this->assertStringContainsString('alter table `seragam_stok_barang` add `jenis` varchar(30)', $joinedOpnameUp);
+        $this->assertStringContainsString('add constraint `seragam_stok_barang_opname_id_foreign`', $joinedOpnameUp);
+
+        $joinedOpnameDown = implode("\n", $opnameDown);
+        $this->assertStringContainsString('drop table if exists `seragam_stock_opname_detail`', $joinedOpnameDown);
+        $this->assertStringContainsString('drop table if exists `seragam_stock_opname`', $joinedOpnameDown);
     }
 
     public function test_seragam_role_seeder_targets_shared_roles_table_and_is_idempotent(): void

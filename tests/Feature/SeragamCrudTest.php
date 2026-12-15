@@ -12,6 +12,8 @@ use App\Http\Requests\Admin\Seragam\PesananRequest;
 use App\Http\Requests\Admin\Seragam\ReturRequest;
 use App\Http\Requests\Admin\Seragam\StokBarangRequest;
 use App\Http\Requests\Admin\Seragam\SupplierRequest;
+use App\Models\Admin\DataMaster\Kelas;
+use App\Models\Admin\DataMaster\Siswa;
 use App\Models\Admin\Seragam\Barang;
 use App\Models\Admin\Seragam\BarangUkuran;
 use App\Models\Admin\Seragam\Kategori;
@@ -209,17 +211,34 @@ class SeragamCrudTest extends TestCase
         $this->assertContains('not_in:0', $stokReq->rules()['stok']);
 
         $pesananReq = PesananRequest::create('/admin/seragam/pesanan', 'POST', [
-            'nama_siswa' => ' Rayi ',
+            'siswa_nis' => ' 2401001 ',
             'nama_pemesan' => ' Ibu Rayi ',
-            'kelas' => ' 6B ',
             'items' => [
                 ['barang_ukuran_id' => 'SD240929021', 'kuantitas' => 1],
                 ['barang_ukuran_id' => '', 'kuantitas' => ''],
             ],
         ]);
         (new \ReflectionMethod($pesananReq, 'prepareForValidation'))->invoke($pesananReq);
-        $this->assertSame('Rayi', $pesananReq->input('nama_siswa'));
+        $this->assertSame('2401001', $pesananReq->input('siswa_nis'));
+        $this->assertSame('Ibu Rayi', $pesananReq->input('nama_pemesan'));
+        $this->assertContains('required', $pesananReq->rules()['siswa_nis']);
         $this->assertCount(1, $pesananReq->input('items'));
+
+        $legacyPesanan = new Pesanan;
+        $legacyPesanan->setRawAttributes(['id' => 'INV-OLD', 'siswa_nis' => null, 'nama_siswa' => 'Rayi', 'kelas' => '6B'], true);
+        $legacyEditReq = PesananRequest::create('/admin/seragam/pesanan/INV-OLD', 'PUT', []);
+        $legacyEditReq->setRouteResolver(static function () use ($legacyPesanan): object {
+            return new class($legacyPesanan)
+            {
+                public function __construct(private Pesanan $p) {}
+
+                public function parameter(string $name, mixed $default = null): mixed
+                {
+                    return $name === 'pesanan' ? $this->p : $default;
+                }
+            };
+        });
+        $this->assertContains('nullable', $legacyEditReq->rules()['siswa_nis']);
 
         $returReq = ReturRequest::create('/admin/seragam/retur', 'POST', [
             'pesanan_id' => 'INV-241128001',
@@ -280,6 +299,8 @@ class SeragamCrudTest extends TestCase
         $this->assertFalse((new BarangUkuranService)->delete($ukuran));
 
         $pesanan = new Pesanan(['id' => 'INV-1', 'nama_siswa' => 'Ani', 'nama_pemesan' => 'Ibu', 'kelas' => '1A', 'total_harga' => 1000, 'user_id' => 1, 'status' => 'Retur']);
+        $this->assertSame('Ani', $pesanan->nama_siswa);
+        $this->assertSame('1A', $pesanan->kelas);
         $pesanan->setRawAttributes(['id' => 'INV-1', 'returs_count' => 1], true);
         $this->assertFalse((new PesananService)->delete($pesanan));
     }
@@ -426,8 +447,8 @@ class SeragamCrudTest extends TestCase
             ['admin.seragam.pesanan.index', [
                 'statuses' => Pesanan::STATUSES,
             ]],
-            ['admin.seragam.pesanan.create', ['barangUkurans' => collect([$ukuran]), 'statuses' => Pesanan::STATUSES]],
-            ['admin.seragam.pesanan.edit', ['pesanan' => $pesanan, 'barangUkurans' => collect([$ukuran]), 'statuses' => Pesanan::STATUSES]],
+            ['admin.seragam.pesanan.create', ['siswas' => collect([$pesanan->siswa]), 'barangUkurans' => collect([$ukuran]), 'statuses' => Pesanan::STATUSES]],
+            ['admin.seragam.pesanan.edit', ['pesanan' => $pesanan, 'siswas' => collect([$pesanan->siswa]), 'barangUkurans' => collect([$ukuran]), 'statuses' => Pesanan::STATUSES]],
             ['admin.seragam.pesanan.show', ['pesanan' => $pesanan]],
             ['admin.seragam.retur.index', []],
             ['admin.seragam.retur.create', ['pesanans' => collect([$pesanan]), 'barangUkurans' => collect([$ukuran]), 'selectedPesananId' => $pesanan->id]],
@@ -593,6 +614,7 @@ class SeragamCrudTest extends TestCase
             ['DT_RowIndex' => 1, 'id' => 'INV-241128001', 'nama_siswa' => 'Rayi', 'nama_pemesan' => 'Rayi', 'kelas' => '6B', 'details_count' => '1 item', 'total_harga' => 'Rp 50.000', 'status' => 'Retur', 'petugas' => 'bagian seragam', 'aksi' => '-'],
         ]));
         $pesananService->shouldReceive('formOptions')->once()->andReturn([
+            'siswas' => collect([$pesanan->siswa]),
             'barangUkurans' => collect([$ukuran]),
             'statuses' => Pesanan::STATUSES,
         ]);
@@ -1369,12 +1391,33 @@ class SeragamCrudTest extends TestCase
         ], true);
         $stok->setRelation('barangUkuran', $ukuran);
 
+        $kelas = new Kelas;
+        $kelas->setRawAttributes([
+            'id' => 12,
+            'nama_kelas' => '6B',
+            'jenjang_kelas' => 'SD',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], true);
+
+        $siswa = new Siswa;
+        $siswa->setRawAttributes([
+            'nis' => '2401001',
+            'akademik_master_kelas_id' => 12,
+            'nama_lengkap' => 'Rayi Adinda',
+            'status' => Siswa::STATUS_AKTIF,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], true);
+        $siswa->setRelation('kelas', $kelas);
+
         $pesanan = new Pesanan;
         $pesanan->setRawAttributes([
             'id' => 'INV-241128001',
-            'nama_siswa' => 'Rayi',
-            'nama_pemesan' => 'Rayi',
-            'kelas' => '6B',
+            'siswa_nis' => '2401001',
+            'nama_siswa' => null,
+            'nama_pemesan' => 'Ibu Rayi',
+            'kelas' => null,
             'total_harga' => 50000,
             'user_id' => 1,
             'status' => 'Retur',
@@ -1384,6 +1427,7 @@ class SeragamCrudTest extends TestCase
             'updated_at' => $now,
         ], true);
         $pesanan->setRelation('user', $user);
+        $pesanan->setRelation('siswa', $siswa);
 
         $pesananDetail = new PesananDetail;
         $pesananDetail->setRawAttributes([
@@ -1427,6 +1471,149 @@ class SeragamCrudTest extends TestCase
         $pesanan->setRelation('returs', new EloquentCollection([$retur]));
 
         return [$kategori, $supplier, $barang, $ukuran, $stok, $pesanan, $retur];
+    }
+
+    public function test_pesanan_integrates_master_siswa_nama_lengkap_and_nama_kelas_without_redundancy(): void
+    {
+        $user = $this->makeMockUser(role: SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM);
+        [, , , , , $integratedPesanan] = $this->buildHydratedEntities($user);
+
+        $this->assertSame('Rayi Adinda', $integratedPesanan->nama_siswa);
+        $this->assertSame('6B', $integratedPesanan->kelas);
+
+        $legacyPesanan = new Pesanan;
+        $legacyPesanan->setRawAttributes([
+            'id' => 'INV-LEGACY-01',
+            'siswa_nis' => null,
+            'nama_siswa' => 'Vista Lama',
+            'nama_pemesan' => 'Bu Salma',
+            'kelas' => '2 (A)',
+            'total_harga' => 100000,
+            'user_id' => 1,
+            'status' => 'Selesai',
+        ], true);
+        $this->assertSame('Vista Lama', $legacyPesanan->nama_siswa);
+        $this->assertSame('2 (A)', $legacyPesanan->kelas);
+
+        $queries = [];
+        $connection = new class($queries) extends MySqlConnection
+        {
+            /** @var array<int, string> */
+            private array $queries;
+
+            /**
+             * @param  array<int, string>  $queries
+             */
+            public function __construct(array &$queries)
+            {
+                parent::__construct(static fn (): null => null, 'pion_sso', '', [
+                    'driver' => 'mysql',
+                    'charset' => 'utf8mb4',
+                    'collation' => 'utf8mb4_unicode_ci',
+                    'prefix' => '',
+                ]);
+                $this->useDefaultQueryGrammar();
+                $this->useDefaultPostProcessor();
+                $this->queries = &$queries;
+            }
+
+            /**
+             * @param  array<int|string, mixed>  $bindings
+             * @param  array<string, mixed>  $fetchUsing
+             * @return array<int, object>
+             */
+            public function select($query, $bindings = [], $useReadPdo = true, array $fetchUsing = []): array
+            {
+                $this->queries[] = $query;
+
+                if (str_contains($query, 'as `aggregate`') || str_contains($query, 'count(*) as')) {
+                    return [(object) ['aggregate' => 1]];
+                }
+                if (str_contains($query, 'from `seragam_pesanan`')) {
+                    return [(object) [
+                        'id' => 'INV-241128001',
+                        'siswa_nis' => '2401001',
+                        'nama_siswa' => null,
+                        'nama_pemesan' => 'Ibu Rayi',
+                        'kelas' => null,
+                        'total_harga' => 50000,
+                        'user_id' => 1,
+                        'status' => 'Selesai',
+                        'details_count' => 1,
+                        'returs_count' => 0,
+                        'created_at' => '2026-12-14 09:00:00',
+                    ]];
+                }
+                if (str_contains($query, 'from `akademik_master_siswa`')) {
+                    return [(object) [
+                        'nis' => '2401001',
+                        'akademik_master_kelas_id' => 12,
+                        'nama_lengkap' => 'Rayi Adinda',
+                        'status' => Siswa::STATUS_AKTIF,
+                    ]];
+                }
+                if (str_contains($query, 'from `akademik_master_kelas`')) {
+                    return [(object) [
+                        'id' => 12,
+                        'nama_kelas' => '6B',
+                        'jenjang_kelas' => 'SD',
+                    ]];
+                }
+
+                return [];
+            }
+        };
+
+        $defaultConnName = DB::getDefaultConnection();
+        $originalResolver = Model::getConnectionResolver();
+        $originalDb = DB::getFacadeRoot();
+        $resolver = Mockery::mock(ConnectionResolverInterface::class);
+        $resolver->shouldReceive('connection')->andReturn($connection);
+        $resolver->shouldReceive('getDefaultConnection')->andReturn($defaultConnName);
+        $dbManager = Mockery::mock(DatabaseManager::class);
+        $dbManager->shouldReceive('connection')->andReturn($connection);
+        $dbManager->shouldReceive('getDefaultConnection')->andReturn($defaultConnName);
+        $dbManager->shouldReceive('getDriverName')->andReturn('mysql');
+        Model::setConnectionResolver($resolver);
+        DB::swap($dbManager);
+
+        try {
+            $this->be($user);
+
+            $pesananService = new PesananService;
+            $dt = $pesananService->dataTable([
+                'draw' => 1,
+                'start' => 0,
+                'length' => 15,
+                'search' => ['value' => 'Rayi'],
+                'columns' => [
+                    ['data' => 'id'],
+                    ['data' => 'nama_siswa'],
+                    ['data' => 'kelas'],
+                ],
+                'order' => [
+                    ['column' => 1, 'dir' => 'asc'],
+                ],
+            ]);
+            $this->assertSame('Rayi Adinda', $dt['data'][0]['nama_siswa']);
+            $this->assertSame('6B', $dt['data'][0]['kelas']);
+
+            $options = $pesananService->formOptions();
+            $this->assertCount(1, $options['siswas']);
+            $this->assertSame('Rayi Adinda', $options['siswas']->first()->nama_lengkap);
+            $this->assertSame('6B', $options['siswas']->first()->kelas?->nama_kelas);
+
+            $pdfReport = (new SeragamPdfReportService(new SeragamStatistikService))->pesananDaftarReport(['search' => '6B']);
+            $this->assertSame('Rayi Adinda', $pdfReport['pesanans']->first()->nama_siswa);
+            $this->assertSame('6B', $pdfReport['pesanans']->first()->kelas);
+        } finally {
+            Model::setConnectionResolver($originalResolver);
+            DB::swap($originalDb);
+        }
+
+        $joinedSql = implode("\n", $queries);
+        $this->assertStringContainsString('`akademik_master_siswa`', $joinedSql);
+        $this->assertStringContainsString('`akademik_master_kelas`', $joinedSql);
     }
 
     private function makeMockUser(?string $role): User

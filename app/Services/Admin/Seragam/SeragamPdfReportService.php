@@ -174,7 +174,10 @@ class SeragamPdfReportService extends BaseSeragamService
             ->get();
 
         $pesanans = Pesanan::query()
-            ->with(['user', 'details.barangUkuran.barang'])
+            ->with(array_merge(
+                ['user', 'details.barangUkuran.barang'],
+                Pesanan::SISWA_EAGER_RELATIONS
+            ))
             ->when($filters['dari'] !== null, fn (Builder $q): Builder => $q->whereDate('created_at', '>=', $filters['dari']))
             ->when($filters['sampai'] !== null, fn (Builder $q): Builder => $q->whereDate('created_at', '<=', $filters['sampai']))
             ->when($filters['status'] !== 'all', fn (Builder $q): Builder => $q->where('status', $filters['status']))
@@ -221,10 +224,12 @@ class SeragamPdfReportService extends BaseSeragamService
         $status = trim((string) ($filters['status'] ?? ''));
 
         $query = Pesanan::query()
-            ->with(['user', 'details.barangUkuran.barang'])
-            ->withCount('details');
-
-        $this->applySearch($query, $search, ['id', 'nama_siswa', 'nama_pemesan', 'kelas']);
+            ->with(array_merge(
+                ['user', 'details.barangUkuran.barang'],
+                Pesanan::SISWA_EAGER_RELATIONS
+            ))
+            ->withCount('details')
+            ->filterSearch($search);
 
         $pesanans = $query
             ->when(in_array($status, Pesanan::STATUSES, true), fn (Builder $q): Builder => $q->where('status', $status))
@@ -266,11 +271,14 @@ class SeragamPdfReportService extends BaseSeragamService
 
     public function loadPesananNota(Pesanan $pesanan): Pesanan
     {
-        return $pesanan->load([
-            'user',
-            'details.barangUkuran.barang',
-            'returs.details.pesananDetail.barangUkuran.barang',
-            'returs.details.barangUkuran.barang',
-        ]);
+        return $pesanan->load(array_merge(
+            [
+                'user',
+                'details.barangUkuran.barang',
+                'returs.details.pesananDetail.barangUkuran.barang',
+                'returs.details.barangUkuran.barang',
+            ],
+            Pesanan::SISWA_EAGER_RELATIONS
+        ));
     }
 }

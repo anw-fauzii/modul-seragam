@@ -1,6 +1,19 @@
 @php
     $isEdit = isset($pesanan);
     $val = fn (string $field, mixed $default = null): mixed => old($field, $isEdit ? $pesanan->{$field} : $default);
+
+    $siswaOptions = $siswas ?? collect();
+    $selectedSiswaNis = (string) old('siswa_nis', $isEdit ? ($pesanan->siswa_nis ?? '') : '');
+    $selectedSiswa = $siswaOptions->firstWhere('nis', $selectedSiswaNis)
+        ?? ($isEdit && $pesanan->relationLoaded('siswa') ? $pesanan->siswa : null);
+
+    $legacyNamaSiswa = $isEdit ? $pesanan->getRawOriginal('nama_siswa') : null;
+    $legacyKelas = $isEdit ? $pesanan->getRawOriginal('kelas') : null;
+    $isLegacyWithoutMaster = $isEdit && blank($pesanan->siswa_nis) && is_string($legacyNamaSiswa) && trim($legacyNamaSiswa) !== '';
+
+    $previewKelas = $selectedSiswa?->kelas?->nama_kelas
+        ?? ($isLegacyWithoutMaster ? ($legacyKelas ?? '-') : '');
+
     $defaultItems = $isEdit
         ? $pesanan->details->map(fn ($detail): array => [
             'barang_ukuran_id' => $detail->barang_ukuran_id,
@@ -20,37 +33,61 @@
     ]);
 @endphp
 
+@if ($isLegacyWithoutMaster)
+    <div class="alert alert-info py-2 px-3 small mb-3">
+        <i class="fa fa-info-circle mr-1"></i>
+        Transaksi ini berasal dari data historis (<strong>{{ $legacyNamaSiswa }}</strong> &mdash; Kelas <strong>{{ $legacyKelas ?? '-' }}</strong>).
+        Pilih siswa aktif dari daftar di bawah jika ingin menautkannya langsung ke data master siswa.
+    </div>
+@endif
+
 <div class="row">
-    <div class="col-md-3">
+    <div class="col-md-4">
         <div class="position-relative form-group">
-            <label for="nama_siswa">Nama Siswa <span class="text-danger">*</span></label>
-            <input name="nama_siswa" id="nama_siswa" placeholder="Masukkan Nama Siswa" type="text"
-                maxlength="255"
-                class="form-control @error('nama_siswa') border-red-500 @enderror"
-                value="{{ $val('nama_siswa') }}">
-            <x-seragam.field-error name="nama_siswa" />
+            <label for="siswa_nis">
+                Siswa (Nama Lengkap)
+                @unless ($isLegacyWithoutMaster)
+                    <span class="text-danger">*</span>
+                @endunless
+            </label>
+            <select name="siswa_nis" id="siswa_nis"
+                data-searchable-select data-placeholder="Cari nama lengkap atau kelas siswa..."
+                class="form-select @error('siswa_nis') border-red-500 @enderror">
+                <option value="">Pilih Siswa</option>
+                @foreach ($siswaOptions as $siswaOption)
+                    @php
+                        $namaKelasOpt = $siswaOption->kelas?->nama_kelas ?? 'Tanpa Kelas';
+                    @endphp
+                    <option value="{{ $siswaOption->nis }}"
+                        data-nama="{{ $siswaOption->nama_lengkap }}"
+                        data-kelas="{{ $siswaOption->kelas?->nama_kelas ?? '-' }}"
+                        @selected($selectedSiswaNis === (string) $siswaOption->nis)>
+                        {{ $siswaOption->nama_lengkap }} ({{ $namaKelasOpt }})
+                    </option>
+                @endforeach
+            </select>
+            <x-seragam.field-error name="siswa_nis" />
+        </div>
+    </div>
+
+    <div class="col-md-2">
+        <div class="position-relative form-group">
+            <label for="siswaKelasPreview">Kelas</label>
+            <input type="text" id="siswaKelasPreview" readonly
+                class="form-control bg-slate-50 text-slate-700 font-weight-semibold"
+                placeholder="Otomatis"
+                value="{{ $previewKelas }}">
         </div>
     </div>
 
     <div class="col-md-3">
         <div class="position-relative form-group">
             <label for="nama_pemesan">Nama Pemesan <span class="text-danger">*</span></label>
-            <input name="nama_pemesan" id="nama_pemesan" placeholder="Masukkan Nama Pemesan" type="text"
+            <input name="nama_pemesan" id="nama_pemesan" placeholder="Otomatis nama siswa / isi wali" type="text"
                 maxlength="255"
                 class="form-control @error('nama_pemesan') border-red-500 @enderror"
                 value="{{ $val('nama_pemesan') }}">
             <x-seragam.field-error name="nama_pemesan" />
-        </div>
-    </div>
-
-    <div class="col-md-3">
-        <div class="position-relative form-group">
-            <label for="kelas">Kelas <span class="text-danger">*</span></label>
-            <input name="kelas" id="kelas" placeholder="Contoh: 1A, B2, PG 1" type="text"
-                maxlength="255"
-                class="form-control @error('kelas') border-red-500 @enderror"
-                value="{{ $val('kelas') }}">
-            <x-seragam.field-error name="kelas" />
         </div>
     </div>
 
@@ -139,6 +176,39 @@
     <x-seragam.searchable-select-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
+            const siswaSelect = document.getElementById('siswa_nis');
+            const kelasPreview = document.getElementById('siswaKelasPreview');
+            const pemesanInput = document.getElementById('nama_pemesan');
+
+            if (siswaSelect && kelasPreview && pemesanInput) {
+                const syncSiswaMetadata = () => {
+                    const selectedOption = siswaSelect.options[siswaSelect.selectedIndex];
+                    if (!selectedOption || !siswaSelect.value) {
+                        return;
+                    }
+
+                    const namaSiswa = selectedOption.dataset.nama || '';
+                    const namaKelas = selectedOption.dataset.kelas || '-';
+                    kelasPreview.value = namaKelas;
+
+                    const currentPemesan = pemesanInput.value.trim();
+                    const lastAutoName = pemesanInput.dataset.lastAutoName || '';
+                    if (currentPemesan === '' || (pemesanInput.dataset.autofilled === '1' && currentPemesan === lastAutoName)) {
+                        pemesanInput.value = namaSiswa;
+                        pemesanInput.dataset.autofilled = '1';
+                        pemesanInput.dataset.lastAutoName = namaSiswa;
+                    }
+                };
+
+                pemesanInput.addEventListener('input', () => {
+                    if (pemesanInput.value.trim() !== (pemesanInput.dataset.lastAutoName || '')) {
+                        pemesanInput.dataset.autofilled = '0';
+                    }
+                });
+
+                siswaSelect.addEventListener('change', syncSiswaMetadata);
+            }
+
             const catalog = @js($ukuranCatalog);
             const tbody = document.getElementById('pesananItemsBody');
             const addBtn = document.getElementById('addPesananItemBtn');

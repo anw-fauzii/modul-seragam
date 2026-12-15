@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin\Seragam;
 
+use App\Models\Admin\DataMaster\Siswa;
 use App\Models\Admin\Seragam\Pesanan;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -15,9 +16,8 @@ class PesananRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        $siswa = $this->input('nama_siswa');
+        $siswaNis = $this->input('siswa_nis');
         $pemesan = $this->input('nama_pemesan');
-        $kelas = $this->input('kelas');
 
         $items = $this->input('items');
         if (is_array($items)) {
@@ -28,9 +28,8 @@ class PesananRequest extends FormRequest
         }
 
         $this->merge([
-            'nama_siswa' => is_string($siswa) ? trim($siswa) : $siswa,
+            'siswa_nis' => is_string($siswaNis) && trim($siswaNis) !== '' ? trim($siswaNis) : null,
             'nama_pemesan' => is_string($pemesan) ? trim($pemesan) : $pemesan,
-            'kelas' => is_string($kelas) ? trim($kelas) : $kelas,
             'items' => $items,
         ]);
     }
@@ -40,10 +39,16 @@ class PesananRequest extends FormRequest
      */
     public function rules(): array
     {
+        $routePesanan = $this->route('pesanan');
+        $isLegacyOrderWithoutSiswa = $routePesanan instanceof Pesanan && blank($routePesanan->siswa_nis);
+
         return [
-            'nama_siswa' => ['required', 'string', 'max:255'],
+            'siswa_nis' => [
+                $isLegacyOrderWithoutSiswa ? 'nullable' : 'required',
+                'string',
+                Rule::exists(Siswa::class, 'nis'),
+            ],
             'nama_pemesan' => ['required', 'string', 'max:255'],
-            'kelas' => ['required', 'string', 'max:255'],
             'status' => ['required', 'string', Rule::in(Pesanan::STATUSES)],
             'items' => ['required', 'array', 'min:1'],
             'items.*.barang_ukuran_id' => ['required', 'string', 'distinct', Rule::exists('seragam_barang_ukuran', 'id')],
@@ -57,9 +62,9 @@ class PesananRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'nama_siswa.required' => 'Nama siswa wajib diisi.',
+            'siswa_nis.required' => 'Siswa wajib dipilih dari data master siswa.',
+            'siswa_nis.exists' => 'Data siswa yang dipilih tidak ditemukan di master siswa.',
             'nama_pemesan.required' => 'Nama pemesan wajib diisi.',
-            'kelas.required' => 'Kelas wajib diisi.',
             'status.required' => 'Status pesanan wajib dipilih.',
             'status.in' => 'Status pesanan tidak valid.',
             'items.required' => 'Minimal harus ada 1 item pesanan.',

@@ -194,6 +194,32 @@ class SeragamMigrationAndRoleTest extends TestCase
             $queriesBySuffix['create_seragam_retur_detail_table.php']['up']
         );
         $this->assertSame(['drop table if exists `seragam_retur_detail`'], $queriesBySuffix['create_seragam_retur_detail_table.php']['down']);
+
+        $alterPesananFile = database_path('migrations/2026_12_14_125500_add_siswa_nis_to_seragam_pesanan_table.php');
+        $this->assertFileExists($alterPesananFile);
+        $alterMigration = require $alterPesananFile;
+        $originalSchema2 = Schema::getFacadeRoot();
+        Schema::swap($connection->getSchemaBuilder());
+        try {
+            $alterUp = array_column($connection->pretend(static fn () => $alterMigration->up()), 'query');
+            $alterDown = array_column($connection->pretend(static fn () => $alterMigration->down()), 'query');
+        } finally {
+            Schema::swap($originalSchema2);
+        }
+
+        $this->assertSame([
+            'alter table `seragam_pesanan` add `siswa_nis` varchar(255) null after `id`',
+            'alter table `seragam_pesanan` modify `nama_siswa` varchar(255) null',
+            'alter table `seragam_pesanan` modify `kelas` varchar(255) null',
+            'alter table `seragam_pesanan` add index `seragam_pesanan_siswa_nis_index`(`siswa_nis`)',
+        ], $alterUp);
+
+        $this->assertSame([
+            'alter table `seragam_pesanan` drop index `seragam_pesanan_siswa_nis_index`',
+            'alter table `seragam_pesanan` drop `siswa_nis`',
+            'alter table `seragam_pesanan` modify `nama_siswa` varchar(255) not null',
+            'alter table `seragam_pesanan` modify `kelas` varchar(255) not null',
+        ], $alterDown);
     }
 
     public function test_seragam_role_seeder_targets_shared_roles_table_and_is_idempotent(): void

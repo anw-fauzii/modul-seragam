@@ -86,9 +86,11 @@ class PesananController extends BaseSeragamController
 
     public function edit(Pesanan $pesanan): View
     {
+        $loaded = $this->service->loadDetail($pesanan);
+
         return view('admin.seragam.pesanan.edit', array_merge(
-            ['pesanan' => $this->service->loadDetail($pesanan)],
-            $this->service->formOptions()
+            ['pesanan' => $loaded],
+            $this->service->formOptions($loaded)
         ));
     }
 

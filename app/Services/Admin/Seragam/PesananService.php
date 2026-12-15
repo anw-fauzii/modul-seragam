@@ -2,11 +2,13 @@
 
 namespace App\Services\Admin\Seragam;
 
+use App\Models\Admin\DataMaster\Siswa;
 use App\Models\Admin\Seragam\BarangUkuran;
 use App\Models\Admin\Seragam\Pesanan;
 use App\Models\Admin\Seragam\PesananDetail;
 use App\Support\SeragamCodeGenerator;
 use App\Support\SeragamHtml;
+use App\Support\SeragamSize;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -39,9 +41,13 @@ class PesananService extends BaseSeragamService
             $params,
             [
                 'id' => 'id',
-                'nama_siswa' => 'nama_siswa',
+                'nama_siswa' => static fn (Builder $q, string $dir): Builder => $q->orderByRaw(
+                    'COALESCE((SELECT s.nama_lengkap FROM akademik_master_siswa AS s WHERE s.nis = seragam_pesanan.siswa_nis LIMIT 1), seragam_pesanan.nama_siswa) '.$dir
+                ),
                 'nama_pemesan' => 'nama_pemesan',
-                'kelas' => 'kelas',
+                'kelas' => static fn (Builder $q, string $dir): Builder => $q->orderByRaw(
+                    'COALESCE((SELECT k.nama_kelas FROM akademik_master_siswa AS s JOIN akademik_master_kelas AS k ON k.id = s.akademik_master_kelas_id WHERE s.nis = seragam_pesanan.siswa_nis LIMIT 1), seragam_pesanan.kelas) '.$dir
+                ),
                 'details_count' => 'details_count',
                 'total_harga' => 'total_harga',
                 'status' => 'status',
@@ -82,10 +88,12 @@ class PesananService extends BaseSeragamService
         $status = trim((string) ($filters['status'] ?? ''));
 
         $query = Pesanan::query()
-            ->with(['user', 'details.barangUkuran.barang'])
-            ->withCount(['details', 'returs']);
-
-        $this->applySearch($query, $search, ['id', 'nama_siswa', 'nama_pemesan', 'kelas']);
+            ->with(array_merge(
+                ['user', 'details.barangUkuran.barang'],
+                Pesanan::SISWA_EAGER_RELATIONS
+            ))
+            ->withCount(['details', 'returs'])
+            ->filterSearch($search);
 
         return $query
             ->when(in_array($status, Pesanan::STATUSES, true), fn (Builder $q): Builder => $q->where('status', $status));
@@ -93,25 +101,54 @@ class PesananService extends BaseSeragamService
 
     public function loadDetail(Pesanan $pesanan): Pesanan
     {
-        return $pesanan->load([
-            'user',
-            'details.barangUkuran.barang',
-            'returs.details.pesananDetail.barangUkuran.barang',
-            'returs.details.barangUkuran.barang',
-        ]);
+        return $pesanan->load(array_merge(
+            [
+                'user',
+                'details.barangUkuran.barang',
+                'returs.details.pesananDetail.barangUkuran.barang',
+                'returs.details.barangUkuran.barang',
+            ],
+            Pesanan::SISWA_EAGER_RELATIONS
+        ));
     }
 
     /**
      * @return array<string, mixed>
      */
-    public function formOptions(): array
+    public function formOptions(?Pesanan $editing = null): array
     {
+        $siswas = Siswa::query()
+            ->select(['nis', 'akademik_master_kelas_id', 'nama_lengkap'])
+            ->active()
+            ->with('kelas:id,nama_kelas,jenjang_kelas')
+            ->orderBy('nama_lengkap')
+            ->get();
+
+        $editingSiswa = $editing?->relationLoaded('siswa') ? $editing->getRelation('siswa') : null;
+        if ($editingSiswa instanceof Siswa && ! $siswas->contains('nis', $editingSiswa->nis)) {
+            $siswas->prepend($editingSiswa);
+        }
+
+        $barangUkurans = BarangUkuran::query()
+            ->with('barang')
+            ->orderBy('barang_id')
+            ->orderBy('ukuran')
+            ->get()
+            ->sort(static function (BarangUkuran $a, BarangUkuran $b): int {
+                $cmpBarang = strcmp(
+                    ($a->barang?->unit ?? '').'|'.($a->barang?->nama_barang ?? $a->barang_id),
+                    ($b->barang?->unit ?? '').'|'.($b->barang?->nama_barang ?? $b->barang_id)
+                );
+
+                return $cmpBarang !== 0
+                    ? $cmpBarang
+                    : SeragamSize::compare((string) $a->ukuran, (string) $b->ukuran);
+            })
+            ->values();
+
         return [
-            'barangUkurans' => BarangUkuran::query()
-                ->with('barang')
-                ->orderBy('barang_id')
-                ->orderBy('ukuran')
-                ->get(),
+            'siswas' => $siswas,
+            'barangUkurans' => $barangUkurans,
             'statuses' => Pesanan::STATUSES,
         ];
     }
@@ -136,9 +173,10 @@ class PesananService extends BaseSeragamService
 
             $pesanan = Pesanan::query()->create([
                 'id' => SeragamCodeGenerator::nextForDate('seragam_pesanan', 'INV-', 3),
-                'nama_siswa' => $data['nama_siswa'],
+                'siswa_nis' => $data['siswa_nis'],
+                'nama_siswa' => null,
                 'nama_pemesan' => $data['nama_pemesan'],
-                'kelas' => $data['kelas'],
+                'kelas' => null,
                 'total_harga' => $totalHarga,
                 'user_id' => $userId,
                 'status' => $data['status'],
@@ -196,13 +234,20 @@ class PesananService extends BaseSeragamService
                 $pesanan->details()->create($payload);
             }
 
-            return $pesanan->update([
-                'nama_siswa' => $data['nama_siswa'],
+            $payload = [
                 'nama_pemesan' => $data['nama_pemesan'],
-                'kelas' => $data['kelas'],
                 'total_harga' => $totalHarga,
                 'status' => $data['status'],
-            ]);
+            ];
+
+            $newSiswaNis = $data['siswa_nis'] ?? null;
+            if (is_string($newSiswaNis) && $newSiswaNis !== '') {
+                $payload['siswa_nis'] = $newSiswaNis;
+                $payload['nama_siswa'] = null;
+                $payload['kelas'] = null;
+            }
+
+            return $pesanan->update($payload);
         });
     }
 

@@ -82,32 +82,35 @@ class ReturService extends BaseSeragamService
         $search = $this->extractSearch($filters);
 
         return Retur::query()
-            ->with([
-                'pesanan.user',
-                'details.pesananDetail.barangUkuran.barang',
-                'details.barangUkuran.barang',
-            ])
+            ->with(array_merge(
+                [
+                    'pesanan.user',
+                    'details.pesananDetail.barangUkuran.barang',
+                    'details.barangUkuran.barang',
+                ],
+                array_map(static fn (string $rel): string => "pesanan.{$rel}", Pesanan::SISWA_EAGER_RELATIONS)
+            ))
             ->withCount('details')
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $keyword = "%{$search}%";
-                $query->where(function (Builder $nested) use ($keyword): void {
+                $query->where(function (Builder $nested) use ($keyword, $search): void {
                     $nested->where('id', 'like', $keyword)
                         ->orWhere('pesanan_id', 'like', $keyword)
-                        ->orWhereHas('pesanan', function (Builder $pesananQuery) use ($keyword): void {
-                            $pesananQuery->where('nama_siswa', 'like', $keyword)
-                                ->orWhere('nama_pemesan', 'like', $keyword);
-                        });
+                        ->orWhereHas('pesanan', static fn (Builder $pesananQuery): Builder => $pesananQuery->filterSearch($search));
                 });
             });
     }
 
     public function loadDetail(Retur $retur): Retur
     {
-        return $retur->load([
-            'pesanan.user',
-            'details.pesananDetail.barangUkuran.barang',
-            'details.barangUkuran.barang',
-        ]);
+        return $retur->load(array_merge(
+            [
+                'pesanan.user',
+                'details.pesananDetail.barangUkuran.barang',
+                'details.barangUkuran.barang',
+            ],
+            array_map(static fn (string $rel): string => "pesanan.{$rel}", Pesanan::SISWA_EAGER_RELATIONS)
+        ));
     }
 
     /**
@@ -117,7 +120,10 @@ class ReturService extends BaseSeragamService
     {
         return [
             'pesanans' => Pesanan::query()
-                ->with(['details.barangUkuran.barang'])
+                ->with(array_merge(
+                    ['details.barangUkuran.barang'],
+                    Pesanan::SISWA_EAGER_RELATIONS
+                ))
                 ->where('status', '!=', 'Gagal')
                 ->orderByDesc('created_at')
                 ->get(),

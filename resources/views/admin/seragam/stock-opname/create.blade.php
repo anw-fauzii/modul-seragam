@@ -61,6 +61,13 @@
                         </div>
                     </div>
 
+                    <x-seragam.barcode-scanner
+                        id="opnameBarcodeBox"
+                        label="Scan Barcode Hitung Fisik (+1)"
+                        hint="Scan tiap pcs atau label dus di rak untuk menaikkan kolom Stok Fisik (+1) secara otomatis."
+                        button-label="+1 Fisik"
+                    />
+
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 mb-3 rounded-xl bg-slate-50 border border-slate-200">
                         <div class="d-flex flex-wrap align-items-center gap-2" style="flex: 1; min-width: 240px;">
                             <input type="text" id="opnameRowSearch" class="form-control" style="max-width: 300px;"
@@ -168,6 +175,7 @@
 
 @section('js')
     <x-seragam.searchable-select-script />
+    <x-seragam.barcode-scanner-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const unitSelect = document.getElementById('opname_unit');
@@ -269,6 +277,47 @@
             });
 
             applyRowFilters();
+
+            const opnameRowBySku = {};
+            rows.forEach((row) => {
+                const skuId = row.querySelector('.opname-id-input')?.value;
+                if (skuId) opnameRowBySku[skuId.toUpperCase()] = row;
+            });
+
+            window.initSeragamBarcodeScanner('opnameBarcodeBox', {
+                onScan: (rawCode) => {
+                    const row = opnameRowBySku[rawCode.toUpperCase()];
+                    if (!row) {
+                        return { ok: false, level: 'error', message: `Kode SKU "${rawCode}" tidak ditemukan.` };
+                    }
+
+                    const input = row.querySelector('.opname-fisik-input');
+                    if (!input || input.disabled) {
+                        const rowUnit = row.dataset.unit || '-';
+                        return { ok: false, level: 'warning', message: `SKU ini milik Unit ${rowUnit} (ubah filter cakupan unit terlebih dahulu).` };
+                    }
+
+                    if (row.classList.contains('hidden') && searchInput) {
+                        searchInput.value = '';
+                        applyRowFilters();
+                    }
+
+                    const nextQty = (input.value.trim() === '' ? 0 : Math.max(0, parseInt(input.value, 10) || 0)) + 1;
+                    input.value = String(nextQty);
+                    updateSummary();
+
+                    row.classList.add('bg-orange-50');
+                    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    setTimeout(() => row.classList.remove('bg-orange-50'), 900);
+
+                    const title = row.querySelector('.font-weight-bold')?.textContent?.trim() || rawCode;
+                    return {
+                        ok: true,
+                        level: 'success',
+                        message: `${title} (${rawCode}) -> Fisik terhitung: ${nextQty} pcs`,
+                    };
+                },
+            });
         });
     </script>
 @endsection

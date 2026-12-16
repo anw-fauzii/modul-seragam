@@ -51,6 +51,37 @@ class SeragamHtml
     }
 
     /**
+     * Tombol aksi dropdown untuk memicu modal cetak barcode dengan pilihan jumlah salinan.
+     */
+    public static function barcodeActionButton(
+        string $baseUrl,
+        string $title,
+        ?string $skuId = null,
+        ?string $barangId = null,
+        int $stok = 0,
+        string $label = 'Cetak Label Barcode'
+    ): string {
+        $attrs = 'type="button" '
+            .'class="js-barcode-print-trigger w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-orange-50 hover:text-orange-600 transition-colors border-0 bg-transparent text-left" '
+            .'style="cursor: pointer;" '
+            .'data-barcode-url="'.e($baseUrl).'" '
+            .'data-barcode-title="'.e($title).'" '
+            .'data-barcode-stok="'.max(0, $stok).'"';
+
+        if ($skuId !== null && $skuId !== '') {
+            $attrs .= ' data-barang-ukuran-id="'.e($skuId).'"';
+        }
+        if ($barangId !== null && $barangId !== '') {
+            $attrs .= ' data-barang-id="'.e($barangId).'"';
+        }
+
+        return '<button '.$attrs.'>'
+            .'<i class="fa fa-barcode text-slate-600" style="width: 14px;"></i>'
+            .'<span>'.e($label).'</span>'
+            .'</button>';
+    }
+
+    /**
      * @param  array<int, string>  $itemsHtml
      */
     public static function actionDropdown(array $itemsHtml): string
@@ -112,4 +143,3 @@ class SeragamHtml
         return self::actionDropdown($items);
     }
 }
-

@@ -1177,3 +1177,81 @@ textarea.form-control {
     padding-top: 0;
     padding-bottom: 0;
 }
+
+/* Split POS Layout untuk Form Pesanan Seragam */
+.pesanan-pos-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    align-items: start;
+}
+@media (min-width: 768px) {
+    .pesanan-pos-grid {
+        grid-template-columns: minmax(310px, 5fr) minmax(0, 7fr);
+    }
+    .pesanan-pos-sidebar {
+        position: sticky;
+        top: 1.25rem;
+    }
+    .pesanan-pos-sidebar:focus-within {
+        z-index: 30;
+    }
+}
+.pesanan-submit-wrap .form-group {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+}
+.pesanan-submit-wrap #submitBtn {
+    width: 100%;
+    padding-top: 0.65rem;
+    padding-bottom: 0.65rem;
+}
+.pesanan-qty-stepper {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    background-color: #ffffff;
+}
+.pesanan-qty-stepper button {
+    width: 28px;
+    height: 32px;
+    border: 0;
+    background-color: #f8fafc;
+    color: #475569;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+.pesanan-qty-stepper button:hover {
+    background-color: #fff7ed;
+    color: #ea580c;
+}
+.pesanan-qty-stepper input {
+    width: 44px;
+    height: 32px;
+    border: 0;
+    border-left: 1px solid #e2e8f0;
+    border-right: 1px solid #e2e8f0;
+    text-align: center;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #0f172a;
+    background-color: #ffffff;
+    outline: none;
+    -moz-appearance: textfield;
+}
+.pesanan-qty-stepper input::-webkit-outer-spin-button,
+.pesanan-qty-stepper input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+#pesananItemsTable th,
+#pesananItemsTable td {
+    padding: 0.6rem 0.7rem;
+}
+

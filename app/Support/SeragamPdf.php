@@ -12,11 +12,12 @@ class SeragamPdf
      * Merender view Blade menjadi file PDF menggunakan Dompdf.
      *
      * @param  array<string, mixed>  $data
+     * @param  string|array<int, float|int>  $paper
      */
     public static function renderBinary(
         string $view,
         array $data = [],
-        string $paper = 'a4',
+        string|array $paper = 'a4',
         string $orientation = 'landscape'
     ): string {
         $options = new Options;
@@ -48,12 +49,13 @@ class SeragamPdf
      * Menghasilkan HTTP Response untuk download atau preview PDF.
      *
      * @param  array<string, mixed>  $data
+     * @param  string|array<int, float|int>  $paper
      */
     public static function download(
         string $view,
         array $data,
         string $filename,
-        string $paper = 'a4',
+        string|array $paper = 'a4',
         string $orientation = 'landscape',
         bool $inline = false
     ): Response {
@@ -70,6 +72,23 @@ class SeragamPdf
             'Content-Disposition' => "{$disposition}; filename=\"{$safeName}\"",
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    /**
+     * Mengonversi ukuran kertas milimeter ke koordinat poin Dompdf [0, 0, w, h].
+     *
+     * @return array<int, float>
+     */
+    public static function mmPaper(float $widthMm, float $heightMm): array
+    {
+        $factor = 72 / 25.4;
+
+        return [
+            0.0,
+            0.0,
+            round($widthMm * $factor, 2),
+            round($heightMm * $factor, 2),
+        ];
     }
 
     public static function logoDataUri(): ?string
@@ -94,4 +113,3 @@ class SeragamPdf
         return null;
     }
 }
-

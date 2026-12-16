@@ -6,6 +6,12 @@
 
 @section('content')
     @php
+        $ukuranModels = $barang->ukurans->keyBy('id');
+        $isUkuranLocked = static fn ($ukuran): bool => ((int) ($ukuran->stok_barangs_count ?? 0)
+            + (int) ($ukuran->pesanan_details_count ?? 0)
+            + (int) ($ukuran->retur_details_count ?? 0)
+            + (int) ($ukuran->stock_opname_details_count ?? 0)) > 0;
+
         $defaultRows = $barang->ukurans->map(fn ($ukuran): array => [
             'id' => $ukuran->id,
             'ukuran' => $ukuran->ukuran,
@@ -13,7 +19,7 @@
             'harga_jual' => $ukuran->harga_jual,
             'diskon' => $ukuran->diskon ?? 0,
             'stok' => $ukuran->stok ?? 0,
-            'locked' => ((int) ($ukuran->stok_barangs_count ?? 0) + (int) ($ukuran->pesanan_details_count ?? 0) + (int) ($ukuran->retur_details_count ?? 0) + (int) ($ukuran->stock_opname_details_count ?? 0)) > 0,
+            'locked' => $isUkuranLocked($ukuran),
         ])->all();
 
         $rows = old('rows', $defaultRows);
@@ -38,6 +44,36 @@
             :back-route="route('admin.seragam.barang-ukuran.index')"
         >
             <x-slot:actions>
+                <select id="barangBarcodePaper" class="form-select shadow-sm"
+                    style="width: auto; min-width: 215px; min-height: 38px; border-radius: 8px; font-size: 0.82rem;"
+                    aria-label="Ukuran Label Barcode">
+                    @foreach (\App\Services\Admin\Seragam\SeragamPdfReportService::barcodePaperLabels() as $paperKey => $paperLabel)
+                        <option value="{{ $paperKey }}" @selected($paperKey === \App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER)>
+                            {{ $paperLabel }}
+                        </option>
+                    @endforeach
+                </select>
+                <a href="{{ route('admin.seragam.barang.barcode-pdf', ['barang' => $barang, 'copies' => 1, 'paper' => \App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER]) }}"
+                    data-barcode-link="1"
+                    class="btn btn-outline-secondary shadow-sm" style="border-radius: 8px;"
+                    title="Cetak 1 stiker barcode polos per varian ukuran (XP-410B)">
+                    <i class="fa fa-barcode mr-1"></i> Label Barcode (1/Ukuran)
+                </a>
+                <a href="{{ route('admin.seragam.barang.barcode-pdf', ['barang' => $barang, 'copies' => 'stock', 'paper' => \App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER]) }}"
+                    data-barcode-link="stock"
+                    class="btn btn-danger shadow-sm" style="border-radius: 8px;"
+                    title="Cetak stiker barcode polos sesuai jumlah stok tiap ukuran (XP-410B)">
+                    <i class="fa fa-tags mr-1"></i> Label Barcode (Sesuai Stok)
+                </a>
+                <button type="button"
+                    class="btn btn-primary shadow-sm js-barcode-print-trigger"
+                    style="border-radius: 8px;"
+                    data-barcode-url="{{ route('admin.seragam.barang-ukuran.barcode-pdf') }}"
+                    data-barcode-title="[{{ $barang->unit }}] {{ $barang->nama_barang }} (Semua Ukuran)"
+                    data-barang-id="{{ $barang->id }}"
+                    title="Pilih jumlah cetak stiker per ukuran secara bebas">
+                    <i class="fa fa-print mr-1"></i> Cetak Barcode (Custom)
+                </button>
                 @can('create', \App\Models\Admin\Seragam\StokBarang::class)
                     <a href="{{ route('admin.seragam.stok-barang.create', ['barang_id' => $barang->id]) }}"
                         class="btn btn-success shadow-sm" style="border-radius: 8px;">
@@ -209,21 +245,37 @@
                                                     value="{{ $row['stok'] ?? 0 }}" title="Stok awal varian baru">
                                             @endif
                                         </td>
+                                        @php
+                                            $ukuranModel = $hasId ? ($ukuranModels->get($row['id']) ?? new \App\Models\Admin\Seragam\BarangUkuran()) : null;
+                                        @endphp
                                         <td class="text-center align-middle">
-                                            @if (! $hasId)
-                                                <button type="button" class="btn btn-sm btn-danger remove-new-row-btn" title="Hapus Baris Baru">
-                                                    <i class="fa fa-times"></i>
-                                                </button>
-                                            @elseif (! $locked && auth()->user()?->can('delete', \App\Models\Admin\Seragam\BarangUkuran::class))
-                                                <button type="button"
-                                                    class="btn btn-sm btn-outline-danger delete-existing-ukuran-btn"
-                                                    data-delete-form="delete-ukuran-{{ $row['id'] }}"
-                                                    title="Hapus Ukuran">
-                                                    <i class="fa fa-trash"></i>
-                                                </button>
-                                            @else
-                                                <span class="badge badge-secondary" title="Sudah memiliki riwayat transaksi/stok">Terkunci</span>
-                                            @endif
+                                            <div class="d-inline-flex align-items-center justify-content-center gap-1">
+                                                @if ($hasId)
+                                                    <button type="button"
+                                                        class="btn btn-sm btn-secondary js-barcode-print-trigger"
+                                                        data-barcode-url="{{ route('admin.seragam.barang-ukuran.barcode-pdf') }}"
+                                                        data-barcode-title="[{{ $barang->unit }}] {{ $barang->nama_barang }} — Uk. {{ $row['ukuran'] ?? '-' }} ({{ $row['id'] }})"
+                                                        data-barang-ukuran-id="{{ $row['id'] }}"
+                                                        data-barcode-stok="{{ (int) ($row['stok'] ?? 0) }}"
+                                                        title="Cetak barcode ukuran ini (pilih berapa kali)">
+                                                        <i class="fa fa-barcode"></i>
+                                                    </button>
+                                                @endif
+                                                @if (! $hasId)
+                                                    <button type="button" class="btn btn-sm btn-danger remove-new-row-btn" title="Hapus Baris Baru">
+                                                        <i class="fa fa-times"></i>
+                                                    </button>
+                                                @elseif (! $locked && auth()->user()?->can('delete', $ukuranModel))
+                                                    <button type="button"
+                                                        class="btn btn-sm btn-danger delete-existing-ukuran-btn"
+                                                        data-delete-form="delete-ukuran-{{ $row['id'] }}"
+                                                        title="Hapus Ukuran">
+                                                        <i class="fa fa-trash"></i>
+                                                    </button>
+                                                @else
+                                                    <span class="badge badge-secondary" title="Sudah memiliki riwayat transaksi/stok">Terkunci</span>
+                                                @endif
+                                            </div>
                                         </td>
                                     </tr>
                                 @endforeach
@@ -243,10 +295,7 @@
 
                 <!-- Form Hapus Varian Individual (di luar form batch agar tidak bersarang) -->
                 @foreach ($barang->ukurans as $ukuran)
-                    @php
-                        $isLocked = ((int) ($ukuran->stok_barangs_count ?? 0) + (int) ($ukuran->pesanan_details_count ?? 0) + (int) ($ukuran->retur_details_count ?? 0)) > 0;
-                    @endphp
-                    @if (! $isLocked && auth()->user()?->can('delete', $ukuran))
+                    @if (! $isUkuranLocked($ukuran) && auth()->user()?->can('delete', $ukuran))
                         <form id="delete-ukuran-{{ $ukuran->id }}"
                             action="{{ route('admin.seragam.barang-ukuran.destroy', $ukuran) }}"
                             method="POST" class="d-none">
@@ -261,6 +310,7 @@
 @endsection
 
 @section('js')
+    <x-seragam.barcode-print-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const tbody = document.getElementById('batchUkuranBody');
@@ -438,6 +488,18 @@
             });
 
             tbody.querySelectorAll('.batch-ukuran-row').forEach(recalculateRow);
+
+            const paperSelect = document.getElementById('barangBarcodePaper');
+            const barcodeBaseUrl = @js(route('admin.seragam.barang.barcode-pdf', ['barang' => $barang]));
+            const syncBarcodeLinks = () => {
+                const selectedPaper = paperSelect?.value || @js(\App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER);
+                document.querySelectorAll('a[data-barcode-link]').forEach((link) => {
+                    const copies = link.dataset.barcodeLink || '1';
+                    link.href = `${barcodeBaseUrl}?copies=${encodeURIComponent(copies)}&paper=${encodeURIComponent(selectedPaper)}`;
+                });
+            };
+            paperSelect?.addEventListener('change', syncBarcodeLinks);
+            syncBarcodeLinks();
         });
     </script>
 @endsection

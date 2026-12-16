@@ -57,6 +57,8 @@ Route::middleware(['auth', 'sso.check', 'nocache'])->group(function () {
 
             Route::get('barang/data', [BarangController::class, 'data'])
                 ->name('barang.data');
+            Route::get('barang/{barang}/barcode-pdf', [BarangController::class, 'exportBarcodePdf'])
+                ->name('barang.barcode-pdf');
             Route::post('barang/{barang}/ukuran-batch', [BarangController::class, 'syncUkurans'])
                 ->name('barang.ukuran-batch');
             Route::resource('barang', BarangController::class);
@@ -65,6 +67,8 @@ Route::middleware(['auth', 'sso.check', 'nocache'])->group(function () {
                 ->name('barang-ukuran.data');
             Route::get('barang-ukuran/pdf', [BarangUkuranController::class, 'exportPdf'])
                 ->name('barang-ukuran.pdf');
+            Route::get('barang-ukuran/barcode-pdf', [BarangUkuranController::class, 'exportBarcodePdf'])
+                ->name('barang-ukuran.barcode-pdf');
             Route::resource('barang-ukuran', BarangUkuranController::class)
                 ->except(['show']);
 

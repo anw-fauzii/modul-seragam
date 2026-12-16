@@ -36,7 +36,7 @@
                     return;
                 }
 
-                if (!event.target.closest('.action-dropdown-menu') || event.target.closest('.delete-button')) {
+                if (!event.target.closest('.action-dropdown-menu') || event.target.closest('.delete-button, .js-barcode-print-trigger')) {
                     closeAllDropdowns();
                 }
             });

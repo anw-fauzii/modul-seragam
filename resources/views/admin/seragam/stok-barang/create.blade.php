@@ -45,6 +45,13 @@
             </div>
 
             <div class="card-body">
+                <x-seragam.barcode-scanner
+                    id="stokBarcodeBox"
+                    label="Scan Barcode Cari SKU"
+                    hint="Scan label barcode barang untuk langsung memilih varian ukuran pada mode aktif."
+                    button-label="Pilih"
+                />
+
                 <!-- Panel 1: Mode Massal per Barang -->
                 <div id="batchStokPanel" class="{{ $initialMode === 'batch' ? '' : 'hidden' }}">
                     <form method="POST" action="{{ route('admin.seragam.stok-barang.batch') }}" id="createForm">
@@ -157,6 +164,7 @@
 
 @section('js')
     <x-seragam.searchable-select-script />
+    <x-seragam.barcode-scanner-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const catalog = @js($barangCatalog);
@@ -261,6 +269,49 @@
             if (barangSelect.value) {
                 renderSizesForBarang(barangSelect.value);
             }
+
+            const skuMap = {};
+            Object.entries(catalog).forEach(([barangId, info]) => {
+                (info.ukurans || []).forEach((u) => {
+                    skuMap[u.id.toUpperCase()] = { barangId, skuId: u.id, nama: `${info.nama} (${u.ukuran})` };
+                });
+            });
+
+            window.initSeragamBarcodeScanner('stokBarcodeBox', {
+                onScan: (rawCode) => {
+                    const match = skuMap[rawCode.toUpperCase()];
+                    if (!match) {
+                        return { ok: false, level: 'error', message: `Kode SKU "${rawCode}" tidak ditemukan.` };
+                    }
+
+                    const isSingleMode = !singlePanel.classList.contains('hidden');
+                    if (isSingleMode) {
+                        const singleSelect = document.getElementById('barang_ukuran_id');
+                        if (singleSelect) {
+                            singleSelect.value = match.skuId;
+                            singleSelect.dispatchEvent(new Event('searchable-select:refresh'));
+                            document.getElementById('stok')?.focus();
+                        }
+                        return { ok: true, level: 'success', message: `SKU dipilih: ${match.nama}`, refocus: false };
+                    }
+
+                    barangSelect.value = match.barangId;
+                    barangSelect.dispatchEvent(new Event('searchable-select:refresh'));
+                    renderSizesForBarang(match.barangId);
+
+                    const skuInput = batchBody.querySelector(`input[value="${match.skuId}"]`);
+                    const row = skuInput?.closest('tr');
+                    const qtyInput = row?.querySelector('.batch-stok-input');
+                    if (row && qtyInput) {
+                        row.classList.add('bg-orange-50');
+                        setTimeout(() => row.classList.remove('bg-orange-50'), 1000);
+                        qtyInput.focus();
+                        qtyInput.select?.();
+                    }
+
+                    return { ok: true, level: 'success', message: `Barang & SKU siap: ${match.nama}`, refocus: false };
+                },
+            });
         });
     </script>
 @endsection

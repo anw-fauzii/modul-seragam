@@ -13,14 +13,9 @@
             :back-route="route('admin.seragam.pesanan.index')"
         />
 
-        <div class="main-card card">
-            <div class="card-body">
-                <form method="POST" action="{{ route('admin.seragam.pesanan.store') }}" id="createForm">
-                    @csrf
-                    @include('admin.seragam.pesanan._form')
-                </form>
-            </div>
-        </div>
+        <form method="POST" action="{{ route('admin.seragam.pesanan.store') }}" id="createForm">
+            @csrf
+            @include('admin.seragam.pesanan._form')
+        </form>
     </div>
 @endsection
-

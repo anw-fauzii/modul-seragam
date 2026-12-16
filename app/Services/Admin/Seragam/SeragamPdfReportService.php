@@ -3,8 +3,11 @@
 namespace App\Services\Admin\Seragam;
 
 use App\Models\Admin\Seragam\Barang;
+use App\Models\Admin\Seragam\BarangUkuran;
 use App\Models\Admin\Seragam\Kategori;
 use App\Models\Admin\Seragam\Pesanan;
+use App\Support\SeragamBarcode;
+use App\Support\SeragamPdf;
 use App\Support\SeragamSize;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -12,9 +15,37 @@ use Illuminate\Support\Facades\DB;
 
 class SeragamPdfReportService extends BaseSeragamService
 {
+    public const string DEFAULT_BARCODE_PAPER = '33x15-2';
+
+    /**
+     * Preset ukuran label stiker polos (mendukung printer thermal Xprinter XP-410B & A4 polos).
+     *
+     * @var array<string, array{label: string, width_mm: float|null, height_mm: float|null, thermal: bool, cols: int}>
+     */
+    public const array BARCODE_PAPER_PRESETS = [
+        '33x15-2' => ['label' => '33 × 15 mm (2 Kolom — XP-410B)', 'width_mm' => 70.0, 'height_mm' => 15.0, 'thermal' => true, 'cols' => 2],
+        '33x15-3' => ['label' => '33 × 15 mm (3 Kolom — XP-410B)', 'width_mm' => 105.0, 'height_mm' => 15.0, 'thermal' => true, 'cols' => 3],
+        '33x19-2' => ['label' => '33 × 19 mm (2 Kolom — XP-410B)', 'width_mm' => 70.0, 'height_mm' => 19.0, 'thermal' => true, 'cols' => 2],
+        '50x30' => ['label' => '50 × 30 mm (1 Kolom — XP-410B)', 'width_mm' => 50.0, 'height_mm' => 30.0, 'thermal' => true, 'cols' => 1],
+        '40x30' => ['label' => '40 × 30 mm (1 Kolom — XP-410B)', 'width_mm' => 40.0, 'height_mm' => 30.0, 'thermal' => true, 'cols' => 1],
+        '58x40' => ['label' => '58 × 40 mm (1 Kolom — XP-410B)', 'width_mm' => 58.0, 'height_mm' => 40.0, 'thermal' => true, 'cols' => 1],
+        '100x50' => ['label' => '100 × 50 mm (Rak/Dus)', 'width_mm' => 100.0, 'height_mm' => 50.0, 'thermal' => true, 'cols' => 1],
+        'a4' => ['label' => 'A4 Polos (3 Kolom)', 'width_mm' => null, 'height_mm' => null, 'thermal' => false, 'cols' => 3],
+    ];
+
     public function __construct(
         protected SeragamStatistikService $statistikService
     ) {}
+
+    /**
+     * Daftar pilihan ukuran kertas barcode untuk dropdown UI.
+     *
+     * @return array<string, string>
+     */
+    public static function barcodePaperLabels(): array
+    {
+        return array_map(static fn (array $preset): string => $preset['label'], self::BARCODE_PAPER_PRESETS);
+    }
 
     /**
      * Menyiapkan data lengkap untuk PDF Matriks Data Stok & Valuasi Seragam (anti N+1).
@@ -280,5 +311,109 @@ class SeragamPdfReportService extends BaseSeragamService
             ],
             Pesanan::SISWA_EAGER_RELATIONS
         ));
+    }
+
+    /**
+     * Menyiapkan daftar label stiker barcode Code 128B per SKU untuk cetak Dompdf (anti N+1).
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public function barcodeLabelReport(array $filters = []): array
+    {
+        $search = $this->extractSearch($filters);
+        $unit = trim((string) ($filters['unit'] ?? ''));
+        $kategoriId = trim((string) ($filters['kategori_id'] ?? ''));
+        $barangId = trim((string) ($filters['barang_id'] ?? ''));
+        $barangUkuranId = trim((string) ($filters['barang_ukuran_id'] ?? ''));
+        $stokStatus = trim((string) ($filters['stok_status'] ?? ''));
+        $rawCopies = trim((string) ($filters['copies'] ?? '1'));
+        $rawPaper = strtolower(trim((string) ($filters['paper'] ?? self::DEFAULT_BARCODE_PAPER)));
+        $paperPreset = array_key_exists($rawPaper, self::BARCODE_PAPER_PRESETS)
+            ? $rawPaper
+            : self::DEFAULT_BARCODE_PAPER;
+        $presetMeta = self::BARCODE_PAPER_PRESETS[$paperPreset];
+        $isThermal = $presetMeta['thermal'];
+        $dompdfPaper = $isThermal
+            ? SeragamPdf::mmPaper((float) $presetMeta['width_mm'], (float) $presetMeta['height_mm'])
+            : 'a4';
+
+        $ukurans = BarangUkuran::query()
+            ->with(['barang.kategori'])
+            ->when($barangUkuranId !== '', fn (Builder $q): Builder => $q->where('id', $barangUkuranId))
+            ->when($barangId !== '', fn (Builder $q): Builder => $q->where('barang_id', $barangId))
+            ->when(
+                in_array($unit, Barang::UNITS, true) || $kategoriId !== '',
+                fn (Builder $q): Builder => $q->whereHas('barang', function (Builder $bq) use ($unit, $kategoriId): void {
+                    $bq->when(in_array($unit, Barang::UNITS, true), fn (Builder $uq): Builder => $uq->where('unit', $unit))
+                        ->when($kategoriId !== '', fn (Builder $kq): Builder => $kq->where('kategori_id', $kategoriId));
+                })
+            )
+            ->when($search !== '', function (Builder $q) use ($search): void {
+                $kw = "%{$search}%";
+                $q->where(function (Builder $nested) use ($kw): void {
+                    $nested->where('id', 'like', $kw)
+                        ->orWhere('ukuran', 'like', $kw)
+                        ->orWhereHas('barang', fn (Builder $bq): Builder => $bq->where('nama_barang', 'like', $kw)->orWhere('id', 'like', $kw));
+                });
+            })
+            ->when($stokStatus !== '', fn (Builder $q): Builder|Relation => $this->applyStokStatusConstraint($q, $stokStatus))
+            ->get();
+
+        $sorted = SeragamSize::sortSkuList($ukurans);
+
+        $isStockCopies = $rawCopies === 'stock';
+        $maxTotalLabels = 450;
+        $fixedCopies = $isStockCopies ? 1 : max(1, min($maxTotalLabels, (int) $rawCopies));
+
+        $labels = [];
+        $uniqueCount = 0;
+
+        foreach ($sorted as $u) {
+            $countForSku = $isStockCopies ? max(1, (int) ($u->stok ?? 0)) : $fixedCopies;
+            $labelTemplate = [
+                'sku' => $u->id,
+                'nama_barang' => $u->barang?->nama_barang ?? '-',
+                'unit' => $u->barang?->unit ?? '-',
+                'kategori' => $u->barang?->kategori?->nama_kategori ?? '-',
+                'ukuran' => $u->ukuran,
+                'harga_bersih' => $u->hargaSetelahDiskon(),
+                'stok' => (int) ($u->stok ?? 0),
+                'barcode_uri' => SeragamBarcode::svgDataUri($u->id, 42),
+            ];
+
+            $uniqueCount++;
+            for ($i = 0; $i < $countForSku; $i++) {
+                if (count($labels) >= $maxTotalLabels) {
+                    break 2;
+                }
+                $labels[] = $labelTemplate;
+            }
+        }
+
+        $filterInfo = [
+            'Mode Jumlah' => $isStockCopies ? 'Sesuai Stok Sistem (min. 1 per SKU)' : "{$fixedCopies} label per SKU",
+            'Total Label' => number_format(count($labels), 0, ',', '.').' stiker ('.$uniqueCount.' varian SKU)',
+        ];
+        if (in_array($unit, Barang::UNITS, true)) {
+            $filterInfo['Unit'] = $unit;
+        }
+        if ($barangId !== '') {
+            $filterInfo['Barang'] = $sorted->first()?->barang?->nama_barang ?? $barangId;
+        }
+
+        return [
+            'labels' => $labels,
+            'filterInfo' => $filterInfo,
+            'totalLabels' => count($labels),
+            'uniqueSkus' => $uniqueCount,
+            'truncated' => count($labels) >= $maxTotalLabels,
+            'paperPreset' => $paperPreset,
+            'paperLabel' => $presetMeta['label'],
+            'paperCols' => $presetMeta['cols'],
+            'isThermal' => $isThermal,
+            'dompdfPaper' => $dompdfPaper,
+            'dompdfOrientation' => 'portrait',
+        ];
     }
 }

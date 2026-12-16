@@ -63,6 +63,24 @@ class BarangUkuranController extends BaseSeragamController
         );
     }
 
+    public function exportBarcodePdf(Request $request, SeragamPdfReportService $reportService): Response
+    {
+        $this->authorize('viewAny', BarangUkuran::class);
+
+        $report = $reportService->barcodeLabelReport(
+            $request->only(['search', 'unit', 'kategori_id', 'barang_id', 'barang_ukuran_id', 'stok_status', 'copies', 'paper'])
+        );
+
+        return SeragamPdf::download(
+            'admin.seragam.pdf.barcode-label',
+            $report,
+            'label-barcode-seragam-'.now()->format('Ymd-Hi').'.pdf',
+            $report['dompdfPaper'] ?? 'a4',
+            $report['dompdfOrientation'] ?? 'portrait',
+            $request->boolean('preview', false)
+        );
+    }
+
     public function create(Request $request): View
     {
         return view('admin.seragam.barang-ukuran.create', array_merge(
@@ -80,6 +98,8 @@ class BarangUkuranController extends BaseSeragamController
 
     public function edit(BarangUkuran $barangUkuran): View
     {
+        $barangUkuran->loadMissing('barang');
+
         return view('admin.seragam.barang-ukuran.edit', array_merge(
             ['barangUkuran' => $barangUkuran],
             $this->service->formOptions()

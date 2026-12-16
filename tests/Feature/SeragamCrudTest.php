@@ -47,6 +47,7 @@ use App\Services\Admin\Seragam\SeragamStatistikService;
 use App\Services\Admin\Seragam\StockOpnameService;
 use App\Services\Admin\Seragam\StokBarangService;
 use App\Services\Admin\Seragam\SupplierService;
+use App\Support\SeragamBarcode;
 use App\Support\SeragamCodeGenerator;
 use App\Support\SeragamHtml;
 use App\Support\SeragamPdf;
@@ -54,6 +55,7 @@ use App\Support\SeragamSize;
 use Database\Seeders\SeragamRoleSeeder;
 use Illuminate\Database\ConnectionResolverInterface;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\MySqlConnection;
@@ -119,10 +121,12 @@ class SeragamCrudTest extends TestCase
             'admin.seragam.barang.index',
             'admin.seragam.barang.data',
             'admin.seragam.barang.show',
+            'admin.seragam.barang.barcode-pdf',
             'admin.seragam.barang.ukuran-batch',
             'admin.seragam.barang-ukuran.index',
             'admin.seragam.barang-ukuran.data',
             'admin.seragam.barang-ukuran.pdf',
+            'admin.seragam.barang-ukuran.barcode-pdf',
             'admin.seragam.stok-barang.index',
             'admin.seragam.stok-barang.data',
             'admin.seragam.stok-barang.batch',
@@ -2044,6 +2048,172 @@ class SeragamCrudTest extends TestCase
         $opname->setRelation('details', new EloquentCollection([$detail]));
 
         return $opname;
+    }
+
+    public function test_seragam_code128_barcode_generator_iso_integrity_and_pdf_download(): void
+    {
+        $patterns = SeragamBarcode::specificationPatterns();
+        $this->assertCount(107, $patterns);
+        $this->assertCount(107, array_unique($patterns));
+
+        foreach ($patterns as $idx => $pattern) {
+            $digits = array_map('intval', str_split($pattern));
+            $barSum = 0;
+            foreach ($digits as $pos => $width) {
+                $this->assertGreaterThanOrEqual(1, $width);
+                $this->assertLessThanOrEqual(4, $width);
+                if ($pos % 2 === 0) {
+                    $barSum += $width;
+                }
+            }
+
+            if ($idx < 106) {
+                $this->assertSame(6, strlen($pattern), "Pola Code 128 indeks {$idx} harus 6 digit.");
+                $this->assertSame(11, array_sum($digits), "Total modul pola indeks {$idx} harus 11.");
+            } else {
+                $this->assertSame('2331112', $pattern);
+                $this->assertSame(13, array_sum($digits));
+            }
+            $this->assertSame(0, $barSum % 2, "Paritas bar pola indeks {$idx} harus genap.");
+        }
+
+        $encoded = SeragamBarcode::encodeCode128B('PG240905001');
+        $this->assertSame(176, $encoded['total_modules']);
+        $svg = SeragamBarcode::svg('PG240905001', 42);
+        $this->assertStringContainsString('<svg', $svg);
+        $this->assertStringContainsString('<rect', $svg);
+        $dataUri = SeragamBarcode::svgDataUri('PG240905001', 42);
+        $this->assertStringStartsWith('data:image/svg+xml;base64,', $dataUri);
+        $this->assertSame($svg, base64_decode(substr($dataUri, strlen('data:image/svg+xml;base64,'))));
+
+        $this->assertStringContainsString('fill="#000000"', $svg);
+
+        $user = $this->makeMockUser(role: SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM);
+        [, , $barang, $ukuran, $stok, $pesanan] = $this->buildHydratedEntities($user);
+        $this->be($user);
+
+        Http::fake([
+            config('auth.host').'/api/user' => Http::response(['id' => 1], 200),
+        ]);
+
+        View::share('errors', new ViewErrorBag);
+        $pesananCreateHtml = view('admin.seragam.pesanan.create', ['siswas' => collect([$pesanan->siswa]), 'barangUkurans' => collect([$ukuran]), 'statuses' => Pesanan::STATUSES])->render();
+        $this->assertStringContainsString('pesanan-pos-grid', $pesananCreateHtml);
+        $this->assertStringNotContainsString('pesanan-ukuran-select', $pesananCreateHtml);
+        $this->assertStringNotContainsString('addPesananItemBtn', $pesananCreateHtml);
+
+        foreach ([
+            $pesananCreateHtml,
+            view('admin.seragam.stock-opname.create', ['units' => StockOpname::UNITS, 'barangUkurans' => collect([$ukuran])])->render(),
+            view('admin.seragam.stok-barang.create', ['barangs' => collect([$barang]), 'barangUkurans' => collect([$ukuran]), 'selectedBarangId' => $barang->id, 'selectedBarangUkuranId' => null, 'manualJenisOptions' => StokBarang::JENIS_LABELS])->render(),
+            view('admin.seragam.kartu-stok.index', ['barangUkurans' => collect([$ukuran]), 'units' => Barang::UNITS, 'sumberOptions' => KartuStokService::SUMBER_LABELS, 'ledger' => null, 'filters' => ['barang_ukuran_id' => '', 'dari' => '', 'sampai' => '', 'sumber' => '']])->render(),
+        ] as $scannerHtml) {
+            $this->assertStringContainsString('initSeragamBarcodeScanner', $scannerHtml);
+        }
+
+        $barangShowHtml = view('admin.seragam.barang.show', ['barang' => $barang])->render();
+        $this->assertStringContainsString('barcode-pdf', $barangShowHtml);
+        $this->assertStringContainsString('33x15-2', $barangShowHtml);
+        $this->assertStringContainsString('50x30', $barangShowHtml);
+        $this->assertStringContainsString('js-barcode-print-trigger', $barangShowHtml);
+        $this->assertStringContainsString('openSeragamBarcodePrintModal', $barangShowHtml);
+
+        $unlockedUkuran = clone $ukuran;
+        $unlockedUkuran->stok_barangs_count = 0;
+        $unlockedUkuran->pesanan_details_count = 0;
+        $unlockedUkuran->retur_details_count = 0;
+        $unlockedUkuran->stock_opname_details_count = 0;
+        $barangUnlocked = clone $barang;
+        $barangUnlocked->setRelation('ukurans', new Collection([$unlockedUkuran]));
+        $barangUnlockedHtml = view('admin.seragam.barang.show', ['barang' => $barangUnlocked])->render();
+        $this->assertStringContainsString('delete-ukuran-'.$unlockedUkuran->id, $barangUnlockedHtml);
+        $this->assertSame(1, substr_count($barangUnlockedHtml, 'Cetak Barcode (Custom)'));
+
+        $unlockedUkuran = clone $ukuran;
+        $unlockedUkuran->stok_barangs_count = 0;
+        $unlockedUkuran->pesanan_details_count = 0;
+        $unlockedUkuran->retur_details_count = 0;
+        $unlockedUkuran->stock_opname_details_count = 0;
+        $barangUnlocked = clone $barang;
+        $barangUnlocked->setRelation('ukurans', new \Illuminate\Database\Eloquent\Collection([$unlockedUkuran]));
+        $barangUnlockedHtml = view('admin.seragam.barang.show', ['barang' => $barangUnlocked])->render();
+        $this->assertStringContainsString('delete-ukuran-'.$unlockedUkuran->id, $barangUnlockedHtml);
+        $this->assertSame(1, substr_count($barangUnlockedHtml, 'Cetak Barcode (Custom)'));
+
+        $ukuranEditHtml = view('admin.seragam.barang-ukuran.edit', [
+            'barangUkuran' => $ukuran,
+            'barangs' => collect([$barang]),
+        ])->render();
+        $this->assertStringContainsString('js-barcode-print-trigger', $ukuranEditHtml);
+        $this->assertStringContainsString('openSeragamBarcodePrintModal', $ukuranEditHtml);
+
+        $actionBtnHtml = SeragamHtml::barcodeActionButton(
+            route('admin.seragam.barang-ukuran.barcode-pdf'),
+            'Batik PG - M',
+            skuId: $ukuran->id,
+            stok: 22
+        );
+        $this->assertStringContainsString('js-barcode-print-trigger', $actionBtnHtml);
+        $this->assertStringContainsString('data-barang-ukuran-id="'.$ukuran->id.'"', $actionBtnHtml);
+        $this->assertStringContainsString('data-barcode-stok="22"', $actionBtnHtml);
+
+        $thermalHtml = view('admin.seragam.pdf.barcode-label', [
+            'labels' => [[
+                'sku' => $ukuran->id,
+                'nama_barang' => $barang->nama_barang,
+                'unit' => $barang->unit,
+                'kategori' => 'Seragam',
+                'ukuran' => $ukuran->ukuran,
+                'harga_bersih' => $ukuran->hargaSetelahDiskon(),
+                'stok' => (int) $ukuran->stok,
+                'barcode_uri' => $dataUri,
+            ]],
+            'paperPreset' => '33x15-2',
+            'paperCols' => 2,
+            'isThermal' => true,
+        ])->render();
+        $this->assertStringNotContainsString('Yayasan Prima Insani', $thermalHtml);
+        $this->assertStringNotContainsString('50.000', $thermalHtml);
+        $this->assertStringNotContainsString('Rp50', $thermalHtml);
+        $this->assertStringContainsString('PG &bull; Uk. S', $thermalHtml);
+        $this->assertStringContainsString('thermal-row-table', $thermalHtml);
+
+        $reportData = [
+            'labels' => [[
+                'sku' => $ukuran->id,
+                'nama_barang' => $barang->nama_barang,
+                'unit' => $barang->unit,
+                'kategori' => 'Seragam',
+                'ukuran' => $ukuran->ukuran,
+                'harga_bersih' => $ukuran->hargaSetelahDiskon(),
+                'stok' => (int) $ukuran->stok,
+                'barcode_uri' => $dataUri,
+            ]],
+            'filterInfo' => ['Mode Jumlah' => '1 label per SKU'],
+            'totalLabels' => 1,
+            'uniqueSkus' => 1,
+            'truncated' => false,
+            'paperPreset' => '33x15-2',
+            'paperLabel' => '33 × 15 mm (2 Kolom — XP-410B)',
+            'paperCols' => 2,
+            'isThermal' => true,
+            'dompdfPaper' => SeragamPdf::mmPaper(70.0, 15.0),
+            'dompdfOrientation' => 'portrait',
+        ];
+
+        $this->assertSame([0.0, 0.0, 198.43, 42.52], $reportData['dompdfPaper']);
+        $this->assertStringStartsWith('%PDF-', SeragamPdf::renderBinary('admin.seragam.pdf.barcode-label', $reportData, $reportData['dompdfPaper'], 'portrait'));
+
+        $reportService = Mockery::mock(SeragamPdfReportService::class);
+        $reportService->shouldReceive('barcodeLabelReport')->once()->andReturn($reportData);
+        $this->app->instance(SeragamPdfReportService::class, $reportService);
+
+        $pdfResponse = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.barang-ukuran.barcode-pdf', ['unit' => 'PG', 'paper' => '33x15-2']));
+        $pdfResponse->assertOk();
+        $pdfResponse->assertHeader('content-type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdfResponse->getContent());
     }
 
     private function makeMockUser(?string $role): User

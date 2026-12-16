@@ -6,9 +6,12 @@ use App\Http\Requests\Admin\Seragam\BarangRequest;
 use App\Http\Requests\Admin\Seragam\BatchBarangUkuranRequest;
 use App\Models\Admin\Seragam\Barang;
 use App\Services\Admin\Seragam\BarangService;
+use App\Services\Admin\Seragam\SeragamPdfReportService;
+use App\Support\SeragamPdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
 
 class BarangController extends BaseSeragamController
@@ -88,5 +91,25 @@ class BarangController extends BaseSeragamController
         return redirect()
             ->route('admin.seragam.barang.show', $barang)
             ->with('success', 'Daftar ukuran dan harga barang berhasil disimpan.');
+    }
+
+    public function exportBarcodePdf(Barang $barang, Request $request, SeragamPdfReportService $reportService): Response
+    {
+        $this->authorize('view', $barang);
+
+        $report = $reportService->barcodeLabelReport([
+            'barang_id' => $barang->id,
+            'copies' => $request->query('copies', '1'),
+            'paper' => $request->query('paper', SeragamPdfReportService::DEFAULT_BARCODE_PAPER),
+        ]);
+
+        return SeragamPdf::download(
+            'admin.seragam.pdf.barcode-label',
+            $report,
+            "barcode-{$barang->id}-".now()->format('Ymd-Hi').'.pdf',
+            $report['dompdfPaper'] ?? 'a4',
+            $report['dompdfOrientation'] ?? 'portrait',
+            $request->boolean('preview', false)
+        );
     }
 }

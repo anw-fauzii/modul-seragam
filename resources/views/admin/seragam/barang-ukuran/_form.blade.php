@@ -78,4 +78,7 @@
 
 @section('js')
     <x-seragam.searchable-select-script />
+    @if ($isEdit)
+        <x-seragam.barcode-print-script />
+    @endif
 @endsection

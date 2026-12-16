@@ -96,7 +96,7 @@
             return table;
         };
 
-        window.downloadSeragamFilteredPdf = (baseUrl, filterSelector = null, tableInstance = null) => {
+        window.downloadSeragamFilteredPdf = (baseUrl, filterSelector = null, tableInstance = null, extraParams = {}) => {
             const params = new URLSearchParams();
             if (filterSelector) {
                 const form = document.querySelector(filterSelector);
@@ -114,6 +114,11 @@
                     params.set('search', query);
                 }
             }
+            Object.entries(extraParams || {}).forEach(([key, value]) => {
+                if (value !== '' && value !== null && value !== undefined) {
+                    params.set(key, String(value));
+                }
+            });
             const qs = params.toString();
             window.location.href = qs ? `${baseUrl}?${qs}` : baseUrl;
         };

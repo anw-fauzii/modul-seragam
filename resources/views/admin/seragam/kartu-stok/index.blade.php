@@ -34,6 +34,13 @@
 
         <div class="main-card card mb-4">
             <div class="card-body">
+                <x-seragam.barcode-scanner
+                    id="kartuBarcodeBox"
+                    label="Scan Barcode Buka Kartu Stok SKU"
+                    hint="Scan barcode pada label atau dus barang untuk langsung membuka buku besar pergerakan stok SKU."
+                    button-label="Buka"
+                />
+
                 <form method="GET" action="{{ route('admin.seragam.kartu-stok.index') }}" id="kartuStokFilterForm">
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 align-items-end">
                         <div class="lg:col-span-2">
@@ -242,14 +249,33 @@
 @endsection
 
 @section('js')
+    <x-seragam.barcode-scanner-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const skuSelect = document.getElementById('barang_ukuran_id');
             if (skuSelect) {
+                const skuLookup = {};
+                Array.from(skuSelect.options).forEach((opt) => {
+                    if (opt.value) skuLookup[opt.value.toUpperCase()] = opt.value;
+                });
+
                 skuSelect.addEventListener('change', () => {
                     if (skuSelect.value) {
                         document.getElementById('kartuStokFilterForm')?.submit();
                     }
+                });
+
+                window.initSeragamBarcodeScanner('kartuBarcodeBox', {
+                    onScan: (rawCode) => {
+                        const matched = skuLookup[rawCode.toUpperCase()];
+                        if (!matched) {
+                            return { ok: false, level: 'error', message: `Kode SKU "${rawCode}" tidak ditemukan.` };
+                        }
+                        skuSelect.value = matched;
+                        skuSelect.dispatchEvent(new Event('searchable-select:refresh'));
+                        document.getElementById('kartuStokFilterForm')?.submit();
+                        return { ok: true, level: 'success', message: `Membuka Kartu Stok ${matched}...`, refocus: false };
+                    },
                 });
             }
 

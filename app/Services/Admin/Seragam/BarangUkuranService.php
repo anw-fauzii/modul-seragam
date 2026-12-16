@@ -119,6 +119,14 @@ class BarangUkuranService extends BaseSeragamService
                 if ($user?->can('view', $barang)) {
                     $actions[] = SeragamHtml::actionLink($showUrl, 'Kelola Ukuran & Harga', 'fa fa-sliders-h text-orange-500');
                 }
+                if ($user?->can('viewAny', BarangUkuran::class)) {
+                    $actions[] = SeragamHtml::barcodeActionButton(
+                        route('admin.seragam.barang-ukuran.barcode-pdf'),
+                        "[{$barang->unit}] {$barang->nama_barang} (Semua Ukuran)",
+                        barangId: $barang->id,
+                        stok: (int) ($barang->ukurans_sum_stok ?? 0),
+                    );
+                }
                 if ($canRestock) {
                     $actions[] = SeragamHtml::actionLink(
                         route('admin.seragam.stok-barang.create', ['barang_id' => $barang->id]),
@@ -184,6 +192,12 @@ class BarangUkuranService extends BaseSeragamService
                 $barangHtml .= '<div class="small text-muted">'.e($item->barang?->kategori?->nama_kategori ?? '-').'</div>';
 
                 $extraLinks = [
+                    SeragamHtml::barcodeActionButton(
+                        route('admin.seragam.barang-ukuran.barcode-pdf'),
+                        '['.($item->barang?->unit ?? '-').'] '.($item->barang?->nama_barang ?? '-')." — Uk. {$item->ukuran} ({$item->id})",
+                        skuId: $item->id,
+                        stok: (int) ($item->stok ?? 0),
+                    ),
                     SeragamHtml::actionLink(
                         route('admin.seragam.kartu-stok.index', ['barang_ukuran_id' => $item->id]),
                         'Kartu Stok',

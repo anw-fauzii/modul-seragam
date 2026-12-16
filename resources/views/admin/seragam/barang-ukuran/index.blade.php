@@ -19,6 +19,19 @@
                     <i class="fa fa-cubes mr-1"></i> Restock Massal
                 </a>
             @endcan
+            <select id="barcodePaperSelect" class="form-select shadow-sm"
+                style="width: auto; min-width: 215px; min-height: 36px; border-radius: 8px; font-size: 0.8rem;"
+                aria-label="Ukuran Label Barcode">
+                @foreach (\App\Services\Admin\Seragam\SeragamPdfReportService::barcodePaperLabels() as $paperKey => $paperLabel)
+                    <option value="{{ $paperKey }}" @selected($paperKey === \App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER)>
+                        {{ $paperLabel }}
+                    </option>
+                @endforeach
+            </select>
+            <button type="button" id="downloadBarcodePdfBtn"
+                class="btn btn-outline-secondary shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
+                <i class="fa fa-barcode mr-1"></i> Cetak Barcode PDF
+            </button>
             <button type="button" id="downloadStokPdfBtn"
                 class="btn btn-danger shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
                 <i class="fa fa-file-pdf mr-1"></i> Download PDF Stok
@@ -175,6 +188,7 @@
 
 @section('js')
     <x-seragam.action-dropdown-script />
+    <x-seragam.barcode-print-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const viewMode = @js($viewMode);
@@ -221,6 +235,30 @@
 
             document.getElementById('downloadStokPdfBtn')?.addEventListener('click', () => {
                 window.downloadSeragamFilteredPdf(@js(route('admin.seragam.barang-ukuran.pdf')), '#ukuranFilterForm', table);
+            });
+
+            document.getElementById('downloadBarcodePdfBtn')?.addEventListener('click', () => {
+                const paper = document.getElementById('barcodePaperSelect')?.value || @js(\App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER);
+                const extraParams = {};
+                const filterForm = document.getElementById('ukuranFilterForm');
+                if (filterForm) {
+                    for (const [key, value] of new FormData(filterForm).entries()) {
+                        if (value !== '' && value !== null) {
+                            extraParams[key] = String(value);
+                        }
+                    }
+                }
+                const searchQuery = table && typeof table.search === 'function' ? (table.search() || '').trim() : '';
+                if (searchQuery !== '') {
+                    extraParams.search = searchQuery;
+                }
+
+                window.openSeragamBarcodePrintModal({
+                    url: @js(route('admin.seragam.barang-ukuran.barcode-pdf')),
+                    title: 'Semua Ukuran Sesuai Filter Aktif',
+                    paper,
+                    extraParams,
+                });
             });
         });
     </script>

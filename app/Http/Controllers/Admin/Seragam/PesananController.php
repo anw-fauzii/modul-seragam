@@ -50,18 +50,27 @@ class PesananController extends BaseSeragamController
         );
     }
 
-    public function exportNotaPdf(Pesanan $pesanan, SeragamPdfReportService $reportService): Response
+    public function exportStrukPdf(Pesanan $pesanan, Request $request, SeragamPdfReportService $reportService): Response
     {
         $this->authorize('view', $pesanan);
 
-        $loaded = $reportService->loadPesananNota($pesanan);
+        $report = $reportService->pesananStrukReport($pesanan);
+
+        if ($request->boolean('print', false)) {
+            return response()->view('admin.seragam.pdf.pesanan-struk', array_merge($report, [
+                'isBrowserPrint' => true,
+                'printedAt' => now()->format('d/m/Y H:i'),
+                'printedBy' => $request->user()?->name ?? 'Petugas',
+            ]));
+        }
 
         return SeragamPdf::download(
-            'admin.seragam.pdf.pesanan-nota',
-            ['pesanan' => $loaded],
-            "nota-pesanan-{$loaded->id}.pdf",
-            'a4',
-            'portrait'
+            'admin.seragam.pdf.pesanan-struk',
+            $report,
+            "struk-80mm-{$report['pesanan']->id}.pdf",
+            $report['dompdfPaper'],
+            $report['dompdfOrientation'],
+            $request->boolean('preview', false)
         );
     }
 
@@ -72,9 +81,12 @@ class PesananController extends BaseSeragamController
 
     public function store(PesananRequest $request): RedirectResponse
     {
-        $this->service->store($request->validated(), (int) $request->user()->getKey());
+        $pesanan = $this->service->store($request->validated(), (int) $request->user()->getKey());
 
-        return $this->redirectSuccess('admin.seragam.pesanan.index', 'Pesanan seragam berhasil disimpan.');
+        return redirect()
+            ->route('admin.seragam.pesanan.show', $pesanan)
+            ->with('success', 'Pesanan seragam berhasil disimpan. Dialog cetak struk 80mm dibuka otomatis.')
+            ->with('auto_print_struk', true);
     }
 
     public function show(Pesanan $pesanan): View

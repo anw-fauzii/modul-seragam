@@ -97,8 +97,8 @@ Route::middleware(['auth', 'sso.check', 'nocache'])->group(function () {
                 ->name('pesanan.data');
             Route::get('pesanan/pdf', [PesananController::class, 'exportPdf'])
                 ->name('pesanan.pdf');
-            Route::get('pesanan/{pesanan}/nota-pdf', [PesananController::class, 'exportNotaPdf'])
-                ->name('pesanan.nota-pdf');
+            Route::get('pesanan/{pesanan}/struk-pdf', [PesananController::class, 'exportStrukPdf'])
+                ->name('pesanan.struk-pdf');
             Route::resource('pesanan', PesananController::class);
 
             Route::get('retur/data', [ReturController::class, 'data'])

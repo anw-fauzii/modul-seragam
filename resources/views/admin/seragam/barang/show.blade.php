@@ -44,35 +44,14 @@
             :back-route="route('admin.seragam.barang-ukuran.index')"
         >
             <x-slot:actions>
-                <select id="barangBarcodePaper" class="form-select shadow-sm"
-                    style="width: auto; min-width: 215px; min-height: 38px; border-radius: 8px; font-size: 0.82rem;"
-                    aria-label="Ukuran Label Barcode">
-                    @foreach (\App\Services\Admin\Seragam\SeragamPdfReportService::barcodePaperLabels() as $paperKey => $paperLabel)
-                        <option value="{{ $paperKey }}" @selected($paperKey === \App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER)>
-                            {{ $paperLabel }}
-                        </option>
-                    @endforeach
-                </select>
-                <a href="{{ route('admin.seragam.barang.barcode-pdf', ['barang' => $barang, 'copies' => 1, 'paper' => \App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER]) }}"
-                    data-barcode-link="1"
-                    class="btn btn-outline-secondary shadow-sm" style="border-radius: 8px;"
-                    title="Cetak 1 stiker barcode polos per varian ukuran (XP-410B)">
-                    <i class="fa fa-barcode mr-1"></i> Label Barcode (1/Ukuran)
-                </a>
-                <a href="{{ route('admin.seragam.barang.barcode-pdf', ['barang' => $barang, 'copies' => 'stock', 'paper' => \App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER]) }}"
-                    data-barcode-link="stock"
-                    class="btn btn-danger shadow-sm" style="border-radius: 8px;"
-                    title="Cetak stiker barcode polos sesuai jumlah stok tiap ukuran (XP-410B)">
-                    <i class="fa fa-tags mr-1"></i> Label Barcode (Sesuai Stok)
-                </a>
                 <button type="button"
-                    class="btn btn-primary shadow-sm js-barcode-print-trigger"
+                    class="btn btn-outline-secondary shadow-sm js-barcode-print-trigger"
                     style="border-radius: 8px;"
                     data-barcode-url="{{ route('admin.seragam.barang-ukuran.barcode-pdf') }}"
                     data-barcode-title="[{{ $barang->unit }}] {{ $barang->nama_barang }} (Semua Ukuran)"
                     data-barang-id="{{ $barang->id }}"
-                    title="Pilih jumlah cetak stiker per ukuran secara bebas">
-                    <i class="fa fa-print mr-1"></i> Cetak Barcode (Custom)
+                    title="Cetak stiker barcode polos (pilih jumlah 1, sesuai stok, atau angka kustom)">
+                    <i class="fa fa-barcode mr-1"></i> Cetak Barcode
                 </button>
                 @can('create', \App\Models\Admin\Seragam\StokBarang::class)
                     <a href="{{ route('admin.seragam.stok-barang.create', ['barang_id' => $barang->id]) }}"
@@ -90,24 +69,24 @@
         </x-seragam.page-header>
 
         <div class="main-card card mb-3">
-            <div class="card-header">Informasi Barang</div>
-            <div class="card-body">
-                <div class="row">
-                    <div class="col-md-3 mb-2">
-                        <div class="small text-muted">Kode Barang</div>
-                        <strong>{{ $barang->id }}</strong>
+            <div class="card-header py-2.5">Informasi Barang</div>
+            <div class="card-body py-3">
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div>
+                        <div class="text-xs text-muted mb-0.5">Kode Barang</div>
+                        <strong class="text-slate-900">{{ $barang->id }}</strong>
                     </div>
-                    <div class="col-md-2 mb-2">
-                        <div class="small text-muted">Unit</div>
+                    <div>
+                        <div class="text-xs text-muted mb-0.5">Unit</div>
                         <x-seragam.status-badge :value="$barang->unit" />
                     </div>
-                    <div class="col-md-3 mb-2">
-                        <div class="small text-muted">Kategori</div>
-                        <strong>{{ $barang->kategori?->nama_kategori ?? '-' }}</strong>
+                    <div>
+                        <div class="text-xs text-muted mb-0.5">Kategori</div>
+                        <strong class="text-slate-900">{{ $barang->kategori?->nama_kategori ?? '-' }}</strong>
                     </div>
-                    <div class="col-md-4 mb-2">
-                        <div class="small text-muted">Supplier</div>
-                        <strong>{{ $barang->supplier?->nama_supplier ?? '-' }}</strong>
+                    <div>
+                        <div class="text-xs text-muted mb-0.5">Supplier</div>
+                        <strong class="text-slate-900">{{ $barang->supplier?->nama_supplier ?? '-' }}</strong>
                     </div>
                 </div>
             </div>
@@ -141,24 +120,24 @@
                         <div class="small font-weight-bold text-slate-700 mb-2">
                             <i class="fa fa-magic text-orange-500 mr-1"></i> Terapkan Harga Massal ke Semua Baris
                         </div>
-                        <div class="row align-items-end">
-                            <div class="col-md-3 mb-2 mb-md-0">
+                        <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                            <div class="md:col-span-3">
                                 <label class="small text-muted mb-1" for="bulkHargaDasar">Harga Dasar (Rp)</label>
                                 <input type="number" id="bulkHargaDasar" min="0" class="form-control" placeholder="Contoh: 75000">
                             </div>
-                            <div class="col-md-3 mb-2 mb-md-0">
+                            <div class="md:col-span-3">
                                 <label class="small text-muted mb-1" for="bulkHargaJual">Harga Jual (Rp)</label>
                                 <input type="number" id="bulkHargaJual" min="0" class="form-control" placeholder="Contoh: 110000">
                             </div>
-                            <div class="col-md-2 mb-2 mb-md-0">
+                            <div class="md:col-span-2">
                                 <label class="small text-muted mb-1" for="bulkDiskon">Diskon (Rp)</label>
                                 <input type="number" id="bulkDiskon" min="0" class="form-control" value="0">
                             </div>
-                            <div class="col-md-4 d-flex gap-2">
-                                <button type="button" id="applyPriceAllBtn" class="btn btn-sm btn-primary py-2 px-3">
+                            <div class="md:col-span-4 d-flex flex-wrap gap-2">
+                                <button type="button" id="applyPriceAllBtn" class="btn btn-primary btn-filter-action px-3">
                                     Terapkan ke Semua
                                 </button>
-                                <button type="button" id="applyPriceNewBtn" class="btn btn-sm btn-secondary py-2 px-3">
+                                <button type="button" id="applyPriceNewBtn" class="btn btn-secondary btn-filter-action px-3">
                                     Baris Baru Saja
                                 </button>
                             </div>
@@ -488,18 +467,6 @@
             });
 
             tbody.querySelectorAll('.batch-ukuran-row').forEach(recalculateRow);
-
-            const paperSelect = document.getElementById('barangBarcodePaper');
-            const barcodeBaseUrl = @js(route('admin.seragam.barang.barcode-pdf', ['barang' => $barang]));
-            const syncBarcodeLinks = () => {
-                const selectedPaper = paperSelect?.value || @js(\App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER);
-                document.querySelectorAll('a[data-barcode-link]').forEach((link) => {
-                    const copies = link.dataset.barcodeLink || '1';
-                    link.href = `${barcodeBaseUrl}?copies=${encodeURIComponent(copies)}&paper=${encodeURIComponent(selectedPaper)}`;
-                });
-            };
-            paperSelect?.addEventListener('change', syncBarcodeLinks);
-            syncBarcodeLinks();
         });
     </script>
 @endsection

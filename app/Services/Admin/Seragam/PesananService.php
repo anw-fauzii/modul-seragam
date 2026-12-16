@@ -72,6 +72,18 @@ class PesananService extends BaseSeragamService
                         showRoute: $showUrl,
                         editRoute: route('admin.seragam.pesanan.edit', $item),
                         destroyRoute: route('admin.seragam.pesanan.destroy', $item),
+                        extraLinks: [
+                            SeragamHtml::actionLink(
+                                route('admin.seragam.pesanan.struk-pdf', ['pesanan' => $item, 'print' => 1]),
+                                'Cetak Struk 80mm',
+                                'fa fa-print text-orange-500'
+                            ),
+                            SeragamHtml::actionLink(
+                                route('admin.seragam.pesanan.struk-pdf', $item),
+                                'Download Struk PDF',
+                                'fa fa-receipt text-slate-600'
+                            ),
+                        ],
                     ),
                 ];
             }

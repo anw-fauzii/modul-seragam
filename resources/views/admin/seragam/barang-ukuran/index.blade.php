@@ -7,34 +7,26 @@
 @section('content')
     <div class="app-main__inner">
         <x-seragam.page-header
-            title="Stok &amp; Harga Ukuran Seragam"
+            title="Stok & Harga Ukuran Seragam"
             subtitle="Pantau ketersediaan stok per ukuran, margin harga, dan kondisi stok menipis."
             icon="pe-7s-graph2"
             :create-route="route('admin.seragam.barang-ukuran.create')"
             :create-policy-model="\App\Models\Admin\Seragam\BarangUkuran::class"
+            create-label="Tambah Ukuran"
         >
             @can('create', \App\Models\Admin\Seragam\StokBarang::class)
                 <a href="{{ route('admin.seragam.stok-barang.create') }}"
-                    class="btn btn-secondary shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
+                    class="btn btn-secondary shadow-sm" style="border-radius: 8px;">
                     <i class="fa fa-cubes mr-1"></i> Restock Massal
                 </a>
             @endcan
-            <select id="barcodePaperSelect" class="form-select shadow-sm"
-                style="width: auto; min-width: 215px; min-height: 36px; border-radius: 8px; font-size: 0.8rem;"
-                aria-label="Ukuran Label Barcode">
-                @foreach (\App\Services\Admin\Seragam\SeragamPdfReportService::barcodePaperLabels() as $paperKey => $paperLabel)
-                    <option value="{{ $paperKey }}" @selected($paperKey === \App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER)>
-                        {{ $paperLabel }}
-                    </option>
-                @endforeach
-            </select>
             <button type="button" id="downloadBarcodePdfBtn"
-                class="btn btn-outline-secondary shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
-                <i class="fa fa-barcode mr-1"></i> Cetak Barcode PDF
+                class="btn btn-outline-secondary shadow-sm" style="border-radius: 8px;">
+                <i class="fa fa-barcode mr-1"></i> Cetak Barcode
             </button>
             <button type="button" id="downloadStokPdfBtn"
-                class="btn btn-danger shadow-sm font-weight-bold text-uppercase" style="font-size: 0.78rem;">
-                <i class="fa fa-file-pdf mr-1"></i> Download PDF Stok
+                class="btn btn-danger shadow-sm" style="border-radius: 8px;">
+                <i class="fa fa-file-pdf mr-1"></i> PDF Stok
             </button>
         </x-seragam.page-header>
 
@@ -238,7 +230,6 @@
             });
 
             document.getElementById('downloadBarcodePdfBtn')?.addEventListener('click', () => {
-                const paper = document.getElementById('barcodePaperSelect')?.value || @js(\App\Services\Admin\Seragam\SeragamPdfReportService::DEFAULT_BARCODE_PAPER);
                 const extraParams = {};
                 const filterForm = document.getElementById('ukuranFilterForm');
                 if (filterForm) {
@@ -256,7 +247,6 @@
                 window.openSeragamBarcodePrintModal({
                     url: @js(route('admin.seragam.barang-ukuran.barcode-pdf')),
                     title: 'Semua Ukuran Sesuai Filter Aktif',
-                    paper,
                     extraParams,
                 });
             });

@@ -254,10 +254,12 @@ body {
 .row > [class*="col-"] {
     position: relative;
     flex: 0 0 auto;
-    width: 100%;
     padding-left: 0.75rem;
     padding-right: 0.75rem;
     box-sizing: border-box;
+}
+:where(.row > [class*="col-"]) {
+    width: 100%;
 }
 
 .col-12 { width: 100%; }

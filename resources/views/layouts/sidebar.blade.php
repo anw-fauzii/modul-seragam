@@ -26,18 +26,18 @@
     </div>
 
     <!-- Navigation Menu (Scrolls ONLY if items overflow screen height) -->
-    <div class="flex-1 overflow-y-auto min-h-0 px-4 py-4 space-y-6 sidebar-scroll">
+    <div class="flex-1 overflow-y-auto min-h-0 px-3.5 py-3 space-y-4 sidebar-scroll">
 
         <!-- Section 1: Menu Utama -->
         <div>
-            <p class="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 menu-heading">
+            <p class="px-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 menu-heading">
                 Menu Utama
             </p>
             <nav class="space-y-1">
                 <!-- Dashboard -->
                 <div class="relative group/tooltip">
                     <a href="{{ route('home') }}"
-                        class="group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('home') ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md shadow-orange-600/30' : 'text-slate-300 hover:text-white hover:bg-slate-800/80' }}">
+                        class="group flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('home') ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md shadow-orange-600/30' : 'text-slate-300 hover:text-white hover:bg-slate-800/80' }}">
                         <div class="flex items-center gap-3">
                             <svg class="h-4 w-4 shrink-0 {{ request()->routeIs('home') ? 'text-white' : 'text-slate-400 group-hover:text-orange-400' }}"
                                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -138,7 +138,7 @@
 
         @if ($visibleGroups->isNotEmpty())
             <div>
-                <p class="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 menu-heading">
+                <p class="px-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 menu-heading">
                     Manajemen Seragam
                 </p>
                 <nav class="space-y-1">
@@ -152,7 +152,7 @@
                             <button type="button"
                                 data-sidebar-toggle="{{ $group['id'] }}"
                                 aria-expanded="{{ $isGroupActive ? 'true' : 'false' }}"
-                                class="w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ $isGroupActive ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md shadow-orange-600/30' : 'text-slate-300 hover:text-white hover:bg-slate-800/80' }}">
+                                class="w-full group flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold transition-all {{ $isGroupActive ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md shadow-orange-600/30' : 'text-slate-300 hover:text-white hover:bg-slate-800/80' }}">
                                 <div class="flex items-center gap-3">
                                     <svg class="h-4 w-4 shrink-0 {{ $isGroupActive ? 'text-white' : 'text-slate-400 group-hover:text-orange-400' }}"
                                         fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -168,13 +168,12 @@
                             </button>
 
                             <div id="{{ $group['id'] }}"
-                                class="{{ $isGroupActive ? '' : 'hidden' }} space-y-1 pl-9 pr-2 pt-1.5 pb-1">
+                                class="{{ $isGroupActive ? '' : 'hidden' }} ml-5.5 pl-4 pr-2 mt-1 mb-1 space-y-1 border-l border-slate-700/80">
                                 <div class="flyout-header hidden">{{ $group['label'] }}</div>
                                 @foreach ($group['children'] as $child)
                                     @php $isChildActive = request()->routeIs($child['pattern']); @endphp
                                     <a href="{{ route($child['route']) }}"
-                                        class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors {{ $isChildActive ? 'bg-orange-500/15 text-orange-400 font-semibold' : 'text-slate-400 hover:bg-slate-800/70 hover:text-white' }}">
-                                        <span class="h-1.5 w-1.5 rounded-full {{ $isChildActive ? 'bg-orange-400' : 'bg-slate-600' }}"></span>
+                                        class="flex items-center rounded-lg px-3 py-2 text-xs font-medium transition-colors {{ $isChildActive ? 'bg-orange-500/15 text-orange-400 font-semibold' : 'text-slate-400 hover:bg-slate-800/70 hover:text-white' }}">
                                         <span>{{ $child['label'] }}</span>
                                     </a>
                                 @endforeach
@@ -187,14 +186,14 @@
 
         @if (auth()->user()?->can('viewAny', \App\Models\Admin\Seragam\Pesanan::class))
             <div>
-                <p class="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 menu-heading">
+                <p class="px-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1 menu-heading">
                     Laporan &amp; Analitik
                 </p>
                 <nav class="space-y-1">
                     <div class="relative group/tooltip">
                         @php $isStatActive = request()->routeIs('admin.seragam.statistik.*'); @endphp
                         <a href="{{ route('admin.seragam.statistik.index') }}"
-                            class="group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ $isStatActive ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md shadow-orange-600/30' : 'text-slate-300 hover:text-white hover:bg-slate-800/80' }}">
+                            class="group flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold transition-all {{ $isStatActive ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md shadow-orange-600/30' : 'text-slate-300 hover:text-white hover:bg-slate-800/80' }}">
                             <div class="flex items-center gap-3">
                                 <svg class="h-4 w-4 shrink-0 {{ $isStatActive ? 'text-white' : 'text-slate-400 group-hover:text-orange-400' }}"
                                     fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -211,7 +210,6 @@
         @endif
     </div>
 
-    <!-- Section 2: Akun & Logout (Pinned Bottom) -->
     <div class="shrink-0 p-3 border-t border-slate-800/80 bg-slate-950/40 relative group/tooltip">
         <a href="{{ route('logout') }}"
             onclick="event.preventDefault(); document.getElementById('sidebar-logout-form').submit();"

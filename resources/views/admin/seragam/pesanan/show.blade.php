@@ -13,9 +13,15 @@
             :back-route="route('admin.seragam.pesanan.index')"
         >
             <x-slot:actions>
-                <a href="{{ route('admin.seragam.pesanan.nota-pdf', $pesanan) }}"
-                    class="btn btn-danger shadow-sm" style="border-radius: 8px;">
-                    <i class="fa fa-file-pdf mr-1"></i> Cetak Nota PDF
+                <button type="button" id="printStrukNowBtn"
+                    class="btn btn-primary shadow-sm" style="border-radius: 8px;"
+                    title="Langsung cetak struk thermal 80mm (Iware C-80BT)">
+                    <i class="fa fa-print mr-1"></i> Cetak Struk 80mm
+                </button>
+                <a href="{{ route('admin.seragam.pesanan.struk-pdf', $pesanan) }}"
+                    class="btn btn-outline-secondary shadow-sm" style="border-radius: 8px;"
+                    title="Download file PDF struk 80mm">
+                    <i class="fa fa-receipt mr-1"></i> Download PDF 80mm
                 </a>
                 @can('create', \App\Models\Admin\Seragam\Retur::class)
                     @if ($pesanan->status !== 'Gagal')
@@ -139,6 +145,41 @@
                 </div>
             </div>
         @endif
+
+        <iframe id="strukPrintFrame" class="d-none" title="Cetak Struk 80mm" aria-hidden="true"></iframe>
     </div>
+@endsection
+
+@section('js')
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const printBtn = document.getElementById('printStrukNowBtn');
+            const frame = document.getElementById('strukPrintFrame');
+            const printUrl = @js(route('admin.seragam.pesanan.struk-pdf', ['pesanan' => $pesanan, 'print' => 1]));
+
+            const triggerStrukPrint = () => {
+                if (!frame) {
+                    window.open(printUrl, '_blank');
+                    return;
+                }
+
+                frame.onload = () => {
+                    try {
+                        frame.contentWindow?.focus();
+                        frame.contentWindow?.print();
+                    } catch (err) {
+                        window.open(printUrl, '_blank');
+                    }
+                };
+                frame.src = `${printUrl}&t=${Date.now()}`;
+            };
+
+            printBtn?.addEventListener('click', triggerStrukPrint);
+
+            @if (session('auto_print_struk'))
+                setTimeout(triggerStrukPrint, 250);
+            @endif
+        });
+    </script>
 @endsection
 

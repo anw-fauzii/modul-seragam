@@ -300,7 +300,7 @@ class SeragamPdfReportService extends BaseSeragamService
         ];
     }
 
-    public function loadPesananNota(Pesanan $pesanan): Pesanan
+    public function loadPesananStruk(Pesanan $pesanan): Pesanan
     {
         return $pesanan->load(array_merge(
             [
@@ -311,6 +311,53 @@ class SeragamPdfReportService extends BaseSeragamService
             ],
             Pesanan::SISWA_EAGER_RELATIONS
         ));
+    }
+
+    /**
+     * Menyiapkan data struk kasir thermal 80mm (Iware C-80BT) dengan tinggi halaman dinamis.
+     *
+     * @return array<string, mixed>
+     */
+    public function pesananStrukReport(Pesanan $pesanan): array
+    {
+        $loaded = $this->loadPesananStruk($pesanan);
+
+        $totalDiskon = 0;
+        $totalPcs = 0;
+        $itemHeightMm = 0.0;
+
+        foreach ($loaded->details as $detail) {
+            $qty = max(1, (int) $detail->kuantitas);
+            $diskon = (int) ($detail->diskon ?? 0);
+            $totalPcs += $qty;
+            $totalDiskon += max(0, $diskon * $qty);
+            $itemHeightMm += $diskon > 0 ? 13.5 : 10.5;
+        }
+
+        $returHeightMm = 0.0;
+        if ($loaded->returs->isNotEmpty()) {
+            $returHeightMm += 9.0;
+            foreach ($loaded->returs as $retur) {
+                $returHeightMm += 5.5 + (max(1, $retur->details->count()) * 5.0);
+            }
+        }
+
+        $estimatedHeightMm = 94.0
+            + $itemHeightMm
+            + ($totalDiskon > 0 ? 5.5 : 0.0)
+            + $returHeightMm
+            + 12.0;
+
+        $receiptHeightMm = max(120.0, min(1200.0, round($estimatedHeightMm, 1)));
+
+        return [
+            'pesanan' => $loaded,
+            'totalPcs' => $totalPcs,
+            'totalDiskon' => $totalDiskon,
+            'invoiceBarcodeUri' => SeragamBarcode::svgDataUri($loaded->id, 28),
+            'dompdfPaper' => SeragamPdf::mmPaper(80.0, $receiptHeightMm),
+            'dompdfOrientation' => 'portrait',
+        ];
     }
 
     /**

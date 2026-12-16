@@ -59,6 +59,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\MySqlConnection;
+use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -141,7 +142,7 @@ class SeragamCrudTest extends TestCase
             'admin.seragam.pesanan.index',
             'admin.seragam.pesanan.data',
             'admin.seragam.pesanan.pdf',
-            'admin.seragam.pesanan.nota-pdf',
+            'admin.seragam.pesanan.struk-pdf',
             'admin.seragam.pesanan.show',
             'admin.seragam.retur.index',
             'admin.seragam.retur.data',
@@ -1327,7 +1328,14 @@ class SeragamCrudTest extends TestCase
         $reportService->shouldReceive('stokBarangReport')->once()->andReturn($stokReportData);
         $reportService->shouldReceive('penjualanStatistikReport')->once()->andReturn($penjualanReportData);
         $reportService->shouldReceive('pesananDaftarReport')->once()->andReturn($pesananDaftarData);
-        $reportService->shouldReceive('loadPesananNota')->once()->with($pesanan)->andReturn($pesanan);
+        $reportService->shouldReceive('pesananStrukReport')->twice()->with($pesanan)->andReturn([
+            'pesanan' => $pesanan,
+            'totalPcs' => 2,
+            'totalDiskon' => 0,
+            'invoiceBarcodeUri' => SeragamBarcode::svgDataUri($pesanan->id, 28),
+            'dompdfPaper' => SeragamPdf::mmPaper(80.0, 120.0),
+            'dompdfOrientation' => 'portrait',
+        ]);
         $this->app->instance(SeragamPdfReportService::class, $reportService);
 
         $stokPdfResponse = $this->actingAs($user)
@@ -1351,13 +1359,17 @@ class SeragamCrudTest extends TestCase
         $pesananPdfResponse->assertHeader('content-type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $pesananPdfResponse->getContent());
 
-        $notaResponse = $this->app->make(PesananController::class)
-            ->exportNotaPdf($pesanan, $reportService);
-        $this->assertSame(200, $notaResponse->getStatusCode());
-        $this->assertSame('application/pdf', $notaResponse->headers->get('content-type'));
-        $this->assertStringStartsWith('%PDF-', (string) $notaResponse->getContent());
+        $strukResponse = $this->app->make(PesananController::class)
+            ->exportStrukPdf($pesanan, Request::create('/struk-pdf', 'GET'), $reportService);
+        $this->assertSame(200, $strukResponse->getStatusCode());
+        $this->assertSame('application/pdf', $strukResponse->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF-', (string) $strukResponse->getContent());
 
-        $this->assertStringStartsWith('%PDF-', SeragamPdf::renderBinary('admin.seragam.pdf.pesanan-nota', ['pesanan' => $pesanan], 'a4', 'portrait'));
+        $printHtmlResponse = $this->app->make(PesananController::class)
+            ->exportStrukPdf($pesanan, Request::create('/struk-pdf?print=1', 'GET', ['print' => '1']), $reportService);
+        $this->assertSame(200, $printHtmlResponse->getStatusCode());
+        $this->assertStringContainsString('size: 80mm auto;', (string) $printHtmlResponse->getContent());
+        $this->assertStringContainsString('window.print()', (string) $printHtmlResponse->getContent());
     }
 
     public function test_seragam_size_helper_and_matrix_services_sort_sizes_naturally(): void
@@ -2127,7 +2139,7 @@ class SeragamCrudTest extends TestCase
         $barangUnlocked->setRelation('ukurans', new Collection([$unlockedUkuran]));
         $barangUnlockedHtml = view('admin.seragam.barang.show', ['barang' => $barangUnlocked])->render();
         $this->assertStringContainsString('delete-ukuran-'.$unlockedUkuran->id, $barangUnlockedHtml);
-        $this->assertSame(1, substr_count($barangUnlockedHtml, 'Cetak Barcode (Custom)'));
+        $this->assertSame(1, substr_count($barangUnlockedHtml, '<i class="fa fa-barcode mr-1"></i> Cetak Barcode'));
 
         $unlockedUkuran = clone $ukuran;
         $unlockedUkuran->stok_barangs_count = 0;
@@ -2135,10 +2147,10 @@ class SeragamCrudTest extends TestCase
         $unlockedUkuran->retur_details_count = 0;
         $unlockedUkuran->stock_opname_details_count = 0;
         $barangUnlocked = clone $barang;
-        $barangUnlocked->setRelation('ukurans', new \Illuminate\Database\Eloquent\Collection([$unlockedUkuran]));
+        $barangUnlocked->setRelation('ukurans', new EloquentCollection([$unlockedUkuran]));
         $barangUnlockedHtml = view('admin.seragam.barang.show', ['barang' => $barangUnlocked])->render();
         $this->assertStringContainsString('delete-ukuran-'.$unlockedUkuran->id, $barangUnlockedHtml);
-        $this->assertSame(1, substr_count($barangUnlockedHtml, 'Cetak Barcode (Custom)'));
+        $this->assertSame(1, substr_count($barangUnlockedHtml, '<i class="fa fa-barcode mr-1"></i> Cetak Barcode'));
 
         $ukuranEditHtml = view('admin.seragam.barang-ukuran.edit', [
             'barangUkuran' => $ukuran,
@@ -2214,6 +2226,37 @@ class SeragamCrudTest extends TestCase
         $pdfResponse->assertOk();
         $pdfResponse->assertHeader('content-type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $pdfResponse->getContent());
+
+        $pesananShowHtml = view('admin.seragam.pesanan.show', ['pesanan' => $pesanan])->render();
+        $this->assertStringContainsString('struk-pdf', $pesananShowHtml);
+        $this->assertStringContainsString('strukPrintFrame', $pesananShowHtml);
+        $this->assertStringContainsString('printStrukNowBtn', $pesananShowHtml);
+        $this->assertStringNotContainsString('nota-pdf', $pesananShowHtml);
+        $this->assertFalse(Route::has('admin.seragam.pesanan.nota-pdf'));
+
+        $strukData = [
+            'pesanan' => $pesanan,
+            'totalPcs' => 2,
+            'totalDiskon' => 0,
+            'invoiceBarcodeUri' => SeragamBarcode::svgDataUri($pesanan->id, 28),
+            'dompdfPaper' => SeragamPdf::mmPaper(80.0, 120.0),
+            'dompdfOrientation' => 'portrait',
+        ];
+        $this->assertSame(226.77, $strukData['dompdfPaper'][2]);
+        $this->assertStringStartsWith('%PDF-', SeragamPdf::renderBinary('admin.seragam.pdf.pesanan-struk', $strukData, $strukData['dompdfPaper'], 'portrait'));
+
+        $strukService = Mockery::mock(SeragamPdfReportService::class);
+        $strukService->shouldReceive('pesananStrukReport')->once()->andReturn($strukData);
+        $this->app->instance(SeragamPdfReportService::class, $strukService);
+
+        Route::bind('pesanan', static fn (): Pesanan => $pesanan);
+
+        $strukResponse = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.pesanan.struk-pdf', $pesanan));
+        $strukResponse->assertOk();
+        $strukResponse->assertHeader('content-type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $strukResponse->getContent());
     }
 
     private function makeMockUser(?string $role): User

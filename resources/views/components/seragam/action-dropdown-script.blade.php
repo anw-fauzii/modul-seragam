@@ -36,7 +36,7 @@
                     return;
                 }
 
-                if (!event.target.closest('.action-dropdown-menu') || event.target.closest('.delete-button, .js-barcode-print-trigger')) {
+                if (!event.target.closest('.action-dropdown-menu') || event.target.closest('.delete-button, .js-barcode-print-trigger, .js-pesanan-lunasi-btn')) {
                     closeAllDropdowns();
                 }
             });

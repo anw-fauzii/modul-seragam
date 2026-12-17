@@ -141,7 +141,10 @@ class SeragamCrudTest extends TestCase
             'admin.seragam.stock-opname.pdf',
             'admin.seragam.pesanan.index',
             'admin.seragam.pesanan.data',
-            'admin.seragam.pesanan.pdf',
+            'admin.seragam.pesanan.lookup',
+            'admin.seragam.pesanan.tutup-kasir.data',
+            'admin.seragam.pesanan.tutup-kasir.pdf',
+            'admin.seragam.pesanan.lunasi',
             'admin.seragam.pesanan.struk-pdf',
             'admin.seragam.pesanan.show',
             'admin.seragam.retur.index',
@@ -638,7 +641,9 @@ class SeragamCrudTest extends TestCase
             route('admin.seragam.stok-barang.data'),
             route('admin.seragam.pesanan.index'),
             route('admin.seragam.pesanan.data'),
-            route('admin.seragam.pesanan.pdf'),
+            route('admin.seragam.pesanan.lookup', ['kode' => 'INV-1']),
+            route('admin.seragam.pesanan.tutup-kasir.data'),
+            route('admin.seragam.pesanan.tutup-kasir.pdf'),
             route('admin.seragam.retur.index'),
             route('admin.seragam.retur.data'),
         ] as $url) {
@@ -759,6 +764,12 @@ class SeragamCrudTest extends TestCase
         $this->app->instance(StockOpnameService::class, $opnameService);
 
         $pesananService = Mockery::mock(PesananService::class);
+        $pesananService->shouldReceive('indexFilterOptions')->once()->andReturn([
+            'statuses' => Pesanan::STATUSES,
+            'units' => Barang::UNITS,
+            'kelasOptions' => collect(['1A', '6B']),
+            'kasirUsers' => collect(),
+        ]);
         $pesananService->shouldReceive('dataTable')->once()->andReturn($dtPayload([
             ['DT_RowIndex' => 1, 'id' => 'INV-241128001', 'nama_siswa' => 'Rayi', 'nama_pemesan' => 'Rayi', 'kelas' => '6B', 'details_count' => '1 item', 'total_harga' => 'Rp 50.000', 'status' => 'Retur', 'petugas' => 'bagian seragam', 'aksi' => '-'],
         ]));
@@ -1172,7 +1183,7 @@ class SeragamCrudTest extends TestCase
             $pdfService = new SeragamPdfReportService($statService);
             $pdfService->stokBarangReport(['unit' => 'PG', 'stok_status' => 'aman']);
             $pdfService->penjualanStatistikReport(['preset' => 'all', 'unit' => 'PG']);
-            $pdfService->pesananDaftarReport(['status' => 'Selesai', 'search' => 'Rayi']);
+            $pdfService->tutupKasirReport(['dari' => '2026-12-16', 'sampai' => '2026-12-16']);
         } finally {
             Model::setConnectionResolver($originalResolver);
             DB::swap($originalDb);
@@ -1313,21 +1324,9 @@ class SeragamCrudTest extends TestCase
             'filterInfo' => ['Periode' => 'Semua Periode', 'Status' => 'Selesai'],
         ];
 
-        $pesananDaftarData = [
-            'pesanans' => collect([$pesanan]),
-            'summary' => [
-                'total_transaksi' => 1,
-                'total_qty' => 1,
-                'total_omzet' => 50000,
-                'status_counts' => ['Selesai' => 0, 'Pending' => 0, 'Gagal' => 0, 'Retur' => 1],
-            ],
-            'filterInfo' => [],
-        ];
-
         $reportService = Mockery::mock(SeragamPdfReportService::class);
         $reportService->shouldReceive('stokBarangReport')->once()->andReturn($stokReportData);
         $reportService->shouldReceive('penjualanStatistikReport')->once()->andReturn($penjualanReportData);
-        $reportService->shouldReceive('pesananDaftarReport')->once()->andReturn($pesananDaftarData);
         $reportService->shouldReceive('pesananStrukReport')->twice()->with($pesanan)->andReturn([
             'pesanan' => $pesanan,
             'totalPcs' => 2,
@@ -1352,12 +1351,7 @@ class SeragamCrudTest extends TestCase
         $penjualanPdfResponse->assertHeader('content-type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $penjualanPdfResponse->getContent());
 
-        $pesananPdfResponse = $this->actingAs($user)
-            ->withSession(['access_token' => 'valid-token'])
-            ->get(route('admin.seragam.pesanan.pdf'));
-        $pesananPdfResponse->assertOk();
-        $pesananPdfResponse->assertHeader('content-type', 'application/pdf');
-        $this->assertStringStartsWith('%PDF-', $pesananPdfResponse->getContent());
+        $this->assertFalse(Route::has('admin.seragam.pesanan.pdf'));
 
         $strukResponse = $this->app->make(PesananController::class)
             ->exportStrukPdf($pesanan, Request::create('/struk-pdf', 'GET'), $reportService);
@@ -1793,7 +1787,7 @@ class SeragamCrudTest extends TestCase
             $this->assertSame('Rayi Adinda', $options['siswas']->first()->nama_lengkap);
             $this->assertSame('6B', $options['siswas']->first()->kelas?->nama_kelas);
 
-            $pdfReport = (new SeragamPdfReportService(new SeragamStatistikService))->pesananDaftarReport(['search' => '6B']);
+            $pdfReport = (new SeragamPdfReportService(new SeragamStatistikService))->tutupKasirReport(['dari' => '2026-12-14', 'sampai' => '2026-12-14']);
             $this->assertSame('Rayi Adinda', $pdfReport['pesanans']->first()->nama_siswa);
             $this->assertSame('6B', $pdfReport['pesanans']->first()->kelas);
         } finally {
@@ -2257,6 +2251,196 @@ class SeragamCrudTest extends TestCase
         $strukResponse->assertOk();
         $strukResponse->assertHeader('content-type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $strukResponse->getContent());
+    }
+
+    public function test_pesanan_lunasi_filter_criteria_and_tutup_kasir_endpoints_work_cleanly(): void
+    {
+        $sql = Pesanan::query()->filterCriteria([
+            'search' => 'INV-26',
+            'status' => 'Pending',
+            'dari' => '2026-12-01',
+            'sampai' => '2026-12-16',
+            'unit' => 'SD',
+            'kelas' => '1A',
+            'user_id' => 1,
+        ])->toSql();
+
+        $this->assertStringContainsString('status', $sql);
+        $this->assertStringContainsString('created_at', $sql);
+        $this->assertStringContainsString('user_id', $sql);
+        $this->assertStringContainsString('seragam_barang', $sql);
+        $this->assertStringContainsString('akademik_master_kelas', $sql);
+
+        $user = $this->makeMockUser(role: SeragamRoleSeeder::ROLE_BAGIAN_SERAGAM);
+
+        Http::fake([
+            config('auth.host').'/api/user' => Http::response(['id' => 1], 200),
+        ]);
+
+        $pesanan = new Pesanan([
+            'siswa_nis' => '242501001',
+            'nama_siswa' => 'Rayi Pratama',
+            'nama_pemesan' => 'Budi Pratama',
+            'kelas' => '1A',
+            'status' => 'Pending',
+            'total_harga' => 120000,
+            'user_id' => 1,
+        ]);
+        $pesanan->id = 'INV-261216009';
+        $pesanan->setRelation('user', $user);
+        $pesanan->setRelation('siswa', null);
+        $pesanan->setRelation('returs', new EloquentCollection);
+        $barang = new Barang(['nama_barang' => 'Batik SD L', 'unit' => 'SD']);
+        $ukuran = new BarangUkuran(['ukuran' => 'M']);
+        $ukuran->id = 'SD2409001';
+        $ukuran->setRelation('barang', $barang);
+        $detail = new PesananDetail([
+            'barang_ukuran_id' => 'SD2409001',
+            'kuantitas' => 1,
+            'subtotal' => 120000,
+        ]);
+        $detail->setRelation('barangUkuran', $ukuran);
+        $pesanan->setRelation('details', new EloquentCollection([$detail]));
+
+        Route::bind('pesanan', static fn (): Pesanan => $pesanan);
+
+        $pesananService = Mockery::mock(PesananService::class);
+        $pesananService->shouldReceive('findByBarcodeCode')->once()->with('INV-261216009')->andReturn($pesanan);
+        $pesananService->shouldReceive('findByBarcodeCode')->once()->with('INV-TIDAK-ADA')->andReturn(null);
+        $pesananService->shouldReceive('markCompleted')->once()->with($pesanan)->andReturn(true);
+        $pesananService->shouldReceive('markCompleted')->once()->with($pesanan)->andReturn(false);
+        $this->app->instance(PesananService::class, $pesananService);
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.pesanan.lookup'))
+            ->assertStatus(422);
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.pesanan.lookup', ['kode' => 'INV-TIDAK-ADA']))
+            ->assertNotFound();
+
+        $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.pesanan.lookup', ['kode' => 'INV-261216009']))
+            ->assertOk()
+            ->assertJsonPath('pesanan.id', 'INV-261216009')
+            ->assertJsonPath('pesanan.items.0.ukuran', 'M')
+            ->assertJsonPath('permissions.can_lunasi', true)
+            ->assertJsonPath('permissions.can_retur', true);
+
+        $okResponse = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->patchJson(route('admin.seragam.pesanan.lunasi', $pesanan));
+        $okResponse->assertOk()
+            ->assertJsonPath('status', 'Selesai');
+        $this->assertStringContainsString('struk-pdf', (string) $okResponse->json('struk_print_url'));
+
+        $failResponse = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->patchJson(route('admin.seragam.pesanan.lunasi', $pesanan));
+        $failResponse->assertStatus(422);
+
+        $baseReport = [
+            'dari' => '2026-12-16',
+            'sampai' => '2026-12-16',
+            'user_id' => null,
+            'periodeLabel' => '16 Des 2026',
+            'petugasLabel' => 'Semua Kasir',
+            'pesanans' => collect([$pesanan]),
+            'statusStats' => [
+                'Selesai' => ['count' => 1, 'pcs' => 2, 'nominal' => 120000],
+                'Pending' => ['count' => 1, 'pcs' => 1, 'nominal' => 85000],
+                'Retur' => ['count' => 0, 'pcs' => 0, 'nominal' => 0],
+                'Gagal' => ['count' => 0, 'pcs' => 0, 'nominal' => 0],
+            ],
+            'kasirBreakdown' => collect([
+                [
+                    'user_id' => 1,
+                    'nama' => 'Kasir Seragam',
+                    'count_selesai' => 1,
+                    'count_pending' => 1,
+                    'count_total' => 2,
+                    'pcs_aktif' => 3,
+                    'omzet_lunas' => 120000,
+                    'nominal_pending' => 85000,
+                ],
+            ]),
+            'itemSummary' => collect([
+                [
+                    'kode_sku' => 'SD2409001',
+                    'nama_barang' => 'Batik SD L',
+                    'unit' => 'SD',
+                    'ukuran' => 'M',
+                    'qty_lunas' => 2,
+                    'qty_pending' => 1,
+                    'nominal_lunas' => 120000,
+                ],
+            ]),
+            'summary' => [
+                'total_transaksi' => 2,
+                'transaksi_lunas' => 1,
+                'transaksi_pending' => 1,
+                'transaksi_retur' => 0,
+                'transaksi_gagal' => 0,
+                'total_pcs_aktif' => 3,
+                'total_diskon_lunas' => 0,
+                'omzet_lunas' => 120000,
+                'nominal_pending' => 85000,
+                'nominal_retur' => 0,
+                'nominal_gagal' => 0,
+                'proyeksi_total' => 205000,
+            ],
+            'filterInfo' => [
+                'Periode' => '16 Des 2026',
+                'Kasir' => 'Semua Kasir',
+            ],
+            'format' => '80mm',
+            'dompdfPaper' => SeragamPdf::mmPaper(80.0, 155.0),
+            'dompdfOrientation' => 'portrait',
+        ];
+
+        $a4Report = array_merge($baseReport, [
+            'format' => 'a4',
+            'dompdfPaper' => 'a4',
+            'dompdfOrientation' => 'portrait',
+        ]);
+
+        $reportService = Mockery::mock(SeragamPdfReportService::class);
+        $reportService->shouldReceive('tutupKasirReport')->once()->andReturn($baseReport);
+        $reportService->shouldReceive('tutupKasirReport')->once()->andReturn($baseReport);
+        $reportService->shouldReceive('tutupKasirReport')->once()->andReturn($baseReport);
+        $reportService->shouldReceive('tutupKasirReport')->once()->andReturn($a4Report);
+        $this->app->instance(SeragamPdfReportService::class, $reportService);
+
+        $jsonSummary = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->getJson(route('admin.seragam.pesanan.tutup-kasir.data', ['dari' => '2026-12-16', 'sampai' => '2026-12-16']));
+        $jsonSummary->assertOk()
+            ->assertJsonPath('summary.omzet_lunas', 120000)
+            ->assertJsonPath('kasirBreakdown.0.nama', 'Kasir Seragam');
+
+        $thermalPrintHtml = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.pesanan.tutup-kasir.pdf', ['format' => '80mm', 'print' => 1]));
+        $thermalPrintHtml->assertOk()
+            ->assertSee('Rekap Tutup Kasir Harian')
+            ->assertSee('SETORAN LUNAS');
+
+        $thermalPdf = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.pesanan.tutup-kasir.pdf', ['format' => '80mm']));
+        $thermalPdf->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $thermalPdf->getContent());
+
+        $a4Pdf = $this->actingAs($user)
+            ->withSession(['access_token' => 'valid-token'])
+            ->get(route('admin.seragam.pesanan.tutup-kasir.pdf', ['format' => 'a4']));
+        $a4Pdf->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $a4Pdf->getContent());
     }
 
     private function makeMockUser(?string $role): User

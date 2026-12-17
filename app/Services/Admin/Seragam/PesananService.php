@@ -2,10 +2,13 @@
 
 namespace App\Services\Admin\Seragam;
 
+use App\Models\Admin\DataMaster\Kelas;
 use App\Models\Admin\DataMaster\Siswa;
+use App\Models\Admin\Seragam\Barang;
 use App\Models\Admin\Seragam\BarangUkuran;
 use App\Models\Admin\Seragam\Pesanan;
 use App\Models\Admin\Seragam\PesananDetail;
+use App\Models\User;
 use App\Support\SeragamCodeGenerator;
 use App\Support\SeragamHtml;
 use App\Support\SeragamSize;
@@ -58,6 +61,31 @@ class PesananService extends BaseSeragamService
                 $invoiceHtml = '<a href="'.e($showUrl).'" class="font-weight-bold text-slate-800 hover:text-orange-600">'.e($item->id).'</a>'
                     .'<div class="small text-muted">'.e($item->created_at?->format('d/m/Y H:i') ?? '-').'</div>';
 
+                $extraLinks = [];
+                if ($item->status === 'Pending' && auth()->user()?->can('update', $item)) {
+                    $extraLinks[] = '<button type="button" '
+                        .'class="js-pesanan-lunasi-btn w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 transition-colors border-0 bg-transparent text-left" '
+                        .'style="cursor: pointer;" '
+                        .'data-lunasi-url="'.e(route('admin.seragam.pesanan.lunasi', $item)).'" '
+                        .'data-struk-url="'.e(route('admin.seragam.pesanan.struk-pdf', ['pesanan' => $item, 'print' => 1])).'" '
+                        .'data-invoice="'.e($item->id).'" '
+                        .'data-siswa="'.e($item->nama_siswa).'" '
+                        .'data-total="'.e(SeragamHtml::rupiah($item->total_harga)).'">'
+                        .'<i class="fa fa-check-circle text-emerald-600" style="width: 14px;"></i>'
+                        .'<span>Tandai Lunas</span>'
+                        .'</button>';
+                }
+                $extraLinks[] = SeragamHtml::actionLink(
+                    route('admin.seragam.pesanan.struk-pdf', ['pesanan' => $item, 'print' => 1]),
+                    'Cetak Struk 80mm',
+                    'fa fa-print text-orange-500'
+                );
+                $extraLinks[] = SeragamHtml::actionLink(
+                    route('admin.seragam.pesanan.struk-pdf', $item),
+                    'Download Struk PDF',
+                    'fa fa-receipt text-slate-600'
+                );
+
                 return [
                     'id' => $invoiceHtml,
                     'nama_siswa' => e($item->nama_siswa),
@@ -72,18 +100,7 @@ class PesananService extends BaseSeragamService
                         showRoute: $showUrl,
                         editRoute: route('admin.seragam.pesanan.edit', $item),
                         destroyRoute: route('admin.seragam.pesanan.destroy', $item),
-                        extraLinks: [
-                            SeragamHtml::actionLink(
-                                route('admin.seragam.pesanan.struk-pdf', ['pesanan' => $item, 'print' => 1]),
-                                'Cetak Struk 80mm',
-                                'fa fa-print text-orange-500'
-                            ),
-                            SeragamHtml::actionLink(
-                                route('admin.seragam.pesanan.struk-pdf', $item),
-                                'Download Struk PDF',
-                                'fa fa-receipt text-slate-600'
-                            ),
-                        ],
+                        extraLinks: $extraLinks,
                     ),
                 ];
             }
@@ -96,19 +113,106 @@ class PesananService extends BaseSeragamService
      */
     private function buildIndexQuery(array $filters): Builder
     {
-        $search = $this->extractSearch($filters);
-        $status = trim((string) ($filters['status'] ?? ''));
+        $filters['search'] = $this->extractSearch($filters);
 
-        $query = Pesanan::query()
+        return Pesanan::query()
             ->with(array_merge(
                 ['user', 'details.barangUkuran.barang'],
                 Pesanan::SISWA_EAGER_RELATIONS
             ))
             ->withCount(['details', 'returs'])
-            ->filterSearch($search);
+            ->filterCriteria($filters);
+    }
 
-        return $query
-            ->when(in_array($status, Pesanan::STATUSES, true), fn (Builder $q): Builder => $q->where('status', $status));
+    /**
+     * Opsi filter untuk halaman index Pesanan & modal Tutup Kasir.
+     *
+     * @return array<string, mixed>
+     */
+    public function indexFilterOptions(): array
+    {
+        $kelasOptions = Kelas::query()
+            ->select(['nama_kelas', 'jenjang_kelas', 'tingkatan_kelas'])
+            ->orderBy('tingkatan_kelas')
+            ->orderBy('nama_kelas')
+            ->get()
+            ->sort(static function (Kelas $a, Kelas $b): int {
+                $jenjangCmp = Kelas::compareJenjangOrder((string) ($a->jenjang_kelas ?? ''), (string) ($b->jenjang_kelas ?? ''));
+                if ($jenjangCmp !== 0) {
+                    return $jenjangCmp;
+                }
+
+                return strnatcasecmp((string) $a->nama_kelas, (string) $b->nama_kelas);
+            })
+            ->pluck('nama_kelas')
+            ->filter(static fn (mixed $val): bool => is_string($val) && trim($val) !== '')
+            ->unique()
+            ->values();
+
+        $kasirIds = Pesanan::query()
+            ->whereNotNull('user_id')
+            ->distinct()
+            ->pluck('user_id');
+
+        $kasirUsers = $kasirIds->isNotEmpty()
+            ? User::query()->whereIn('id', $kasirIds)->orderBy('name')->get(['id', 'name'])
+            : collect();
+
+        return [
+            'statuses' => Pesanan::STATUSES,
+            'units' => Barang::UNITS,
+            'kelasOptions' => $kelasOptions,
+            'kasirUsers' => $kasirUsers,
+        ];
+    }
+
+    /**
+     * Pelunasan 1-klik dari status Pending menjadi Selesai tanpa memotong stok ulang.
+     */
+    public function markCompleted(Pesanan $pesanan): bool
+    {
+        return DB::transaction(function () use ($pesanan): bool {
+            $locked = Pesanan::query()
+                ->whereKey($pesanan->getKey())
+                ->lockForUpdate()
+                ->first();
+
+            if ($locked === null) {
+                return false;
+            }
+
+            if ($locked->status !== 'Pending') {
+                throw ValidationException::withMessages([
+                    'status' => "Pesanan {$locked->id} berstatus {$locked->status}; hanya status Pending yang dapat dilunasi 1-klik.",
+                ]);
+            }
+
+            $updated = $locked->update(['status' => 'Selesai']);
+            $pesanan->setRawAttributes($locked->getAttributes(), true);
+
+            return $updated;
+        });
+    }
+
+    public function findByBarcodeCode(string $rawCode): ?Pesanan
+    {
+        $code = trim($rawCode);
+        if ($code === '') {
+            return null;
+        }
+
+        $upper = strtoupper($code);
+        $pesanan = Pesanan::query()->where('id', $code)->first()
+            ?? ($upper !== $code ? Pesanan::query()->where('id', $upper)->first() : null);
+
+        if ($pesanan === null && mb_strlen($code) >= 5) {
+            $pesanan = Pesanan::query()
+                ->where('id', 'like', "%{$code}")
+                ->orderByDesc('created_at')
+                ->first();
+        }
+
+        return $pesanan !== null ? $this->loadDetail($pesanan) : null;
     }
 
     public function loadDetail(Pesanan $pesanan): Pesanan

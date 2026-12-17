@@ -14,6 +14,13 @@
             :create-policy-model="\App\Models\Admin\Seragam\Retur::class"
         />
 
+        <x-seragam.receipt-scanner
+            id="returReceiptScannerBox"
+            label="Scan Barcode Struk untuk Proses Retur Cepat"
+            hint="Scan barcode di bawah struk pembeli untuk langsung melihat detail transaksi dan membuka form retur pesanan tersebut."
+            button-label="Cek Struk"
+        />
+
         <div class="main-card card mb-3">
             <div class="card-body">
                 <table class="mb-0 table table-hover table-striped" id="returTable">
@@ -36,6 +43,7 @@
 
 @section('js')
     <x-seragam.action-dropdown-script />
+    <x-seragam.receipt-scanner-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             window.initSeragamDataTable('#returTable', {
@@ -49,6 +57,12 @@
                     { data: 'created_at', name: 'created_at' },
                     { data: 'aksi', orderable: false, searchable: false, className: 'text-center' },
                 ],
+            });
+
+            window.initSeragamReceiptLookupScanner({
+                containerId: 'returReceiptScannerBox',
+                lookupUrl: @js(route('admin.seragam.pesanan.lookup')),
+                mode: 'retur',
             });
         });
     </script>

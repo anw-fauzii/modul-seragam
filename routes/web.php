@@ -95,8 +95,14 @@ Route::middleware(['auth', 'sso.check', 'nocache'])->group(function () {
 
             Route::get('pesanan/data', [PesananController::class, 'data'])
                 ->name('pesanan.data');
-            Route::get('pesanan/pdf', [PesananController::class, 'exportPdf'])
-                ->name('pesanan.pdf');
+            Route::get('pesanan/lookup', [PesananController::class, 'lookup'])
+                ->name('pesanan.lookup');
+            Route::get('pesanan/tutup-kasir/data', [PesananController::class, 'tutupKasirSummary'])
+                ->name('pesanan.tutup-kasir.data');
+            Route::get('pesanan/tutup-kasir/pdf', [PesananController::class, 'exportTutupKasirPdf'])
+                ->name('pesanan.tutup-kasir.pdf');
+            Route::patch('pesanan/{pesanan}/lunasi', [PesananController::class, 'markCompleted'])
+                ->name('pesanan.lunasi');
             Route::get('pesanan/{pesanan}/struk-pdf', [PesananController::class, 'exportStrukPdf'])
                 ->name('pesanan.struk-pdf');
             Route::resource('pesanan', PesananController::class);

@@ -5,6 +5,7 @@ namespace App\Models\Admin\Seragam;
 use App\Models\Admin\DataMaster\Siswa;
 use App\Models\Admin\Seragam\Concerns\HasStringPrimaryKey;
 use App\Models\User;
+use Carbon\Carbon;
 use Database\Factories\Admin\Seragam\PesananFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -111,6 +112,66 @@ class Pesanan extends Model
                         ->orWhereHas('kelas', static fn (Builder $kelasQuery): Builder => $kelasQuery->where('nama_kelas', 'like', $keyword));
                 });
         });
+    }
+
+    /**
+     * Filter terpadu daftar pesanan (status, rentang tanggal, unit seragam, kelas, petugas, dan pencarian).
+     *
+     * @param  Builder<self>  $query
+     * @param  array<string, mixed>  $filters
+     * @return Builder<self>
+     */
+    #[Scope]
+    protected function filterCriteria(Builder $query, array $filters): Builder
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
+        $status = trim((string) ($filters['status'] ?? ''));
+        $unit = trim((string) ($filters['unit'] ?? ''));
+        $kelas = trim((string) ($filters['kelas'] ?? ''));
+        $userId = (int) ($filters['user_id'] ?? 0);
+
+        $dari = self::parseFilterDate($filters['dari'] ?? null);
+        $sampai = self::parseFilterDate($filters['sampai'] ?? null);
+        if ($dari !== null && $sampai !== null && $dari > $sampai) {
+            [$dari, $sampai] = [$sampai, $dari];
+        }
+
+        return $query
+            ->filterSearch($search)
+            ->when(in_array($status, self::STATUSES, true), fn (Builder $q): Builder => $q->where($query->qualifyColumn('status'), $status))
+            ->when($dari !== null, fn (Builder $q): Builder => $q->whereDate($query->qualifyColumn('created_at'), '>=', $dari))
+            ->when($sampai !== null, fn (Builder $q): Builder => $q->whereDate($query->qualifyColumn('created_at'), '<=', $sampai))
+            ->when($userId > 0, fn (Builder $q): Builder => $q->where($query->qualifyColumn('user_id'), $userId))
+            ->when(in_array($unit, Barang::UNITS, true), static function (Builder $q) use ($unit): void {
+                $q->whereHas('details.barangUkuran.barang', static function (Builder $bq) use ($unit): void {
+                    $bq->where('unit', $unit);
+                });
+            })
+            ->when($kelas !== '', static function (Builder $q) use ($query, $kelas): void {
+                $q->where(static function (Builder $nested) use ($query, $kelas): void {
+                    $nested->where($query->qualifyColumn('kelas'), $kelas)
+                        ->orWhereHas('siswa.kelas', static function (Builder $kq) use ($kelas): void {
+                            $kq->where('nama_kelas', $kelas);
+                        });
+                });
+            });
+    }
+
+    private static function parseFilterDate(mixed $raw): ?string
+    {
+        if (! is_string($raw)) {
+            return null;
+        }
+        $trimmed = trim($raw);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        try {
+            return Carbon::createFromFormat('Y-m-d', $trimmed)?->toDateString();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

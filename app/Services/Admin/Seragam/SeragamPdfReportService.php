@@ -6,9 +6,11 @@ use App\Models\Admin\Seragam\Barang;
 use App\Models\Admin\Seragam\BarangUkuran;
 use App\Models\Admin\Seragam\Kategori;
 use App\Models\Admin\Seragam\Pesanan;
+use App\Models\User;
 use App\Support\SeragamBarcode;
 use App\Support\SeragamPdf;
 use App\Support\SeragamSize;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\DB;
@@ -244,60 +246,233 @@ class SeragamPdfReportService extends BaseSeragamService
     }
 
     /**
-     * Menyiapkan data PDF daftar pesanan / penjualan dari halaman Pesanan (anti N+1).
+     * Menyiapkan rekap tutup kasir harian (mendukung struk 80mm Iware C-80BT & arsip PDF A4).
      *
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
-    public function pesananDaftarReport(array $filters = []): array
+    public function tutupKasirReport(array $filters = []): array
     {
-        $search = $this->extractSearch($filters);
-        $status = trim((string) ($filters['status'] ?? ''));
+        $today = Carbon::today()->toDateString();
+        [$dari, $sampai] = $this->normalizeDateRange(
+            $filters['dari'] ?? null,
+            $filters['sampai'] ?? null
+        );
 
-        $query = Pesanan::query()
+        $dari ??= $sampai ?? $today;
+        $sampai ??= $dari;
+
+        $userId = (int) ($filters['user_id'] ?? 0);
+        $format = trim((string) ($filters['format'] ?? '80mm')) === 'a4' ? 'a4' : '80mm';
+
+        $pesanans = Pesanan::query()
             ->with(array_merge(
                 ['user', 'details.barangUkuran.barang'],
                 Pesanan::SISWA_EAGER_RELATIONS
             ))
-            ->withCount('details')
-            ->filterSearch($search);
-
-        $pesanans = $query
-            ->when(in_array($status, Pesanan::STATUSES, true), fn (Builder $q): Builder => $q->where('status', $status))
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
+            ->filterCriteria([
+                'dari' => $dari,
+                'sampai' => $sampai,
+                'user_id' => $userId > 0 ? $userId : null,
+            ])
+            ->orderBy('created_at')
+            ->orderBy('id')
             ->get();
 
-        $totalQty = 0;
-        $totalOmzet = 0;
-        $statusCounts = array_fill_keys(Pesanan::STATUSES, 0);
+        $statusStats = [];
+        foreach (Pesanan::STATUSES as $status) {
+            $statusStats[$status] = ['count' => 0, 'pcs' => 0, 'nominal' => 0];
+        }
+
+        $kasirMap = [];
+        $itemMap = [];
+        $totalPcsAktif = 0;
+        $totalDiskonLunas = 0;
 
         foreach ($pesanans as $pesanan) {
-            $totalOmzet += (int) $pesanan->total_harga;
-            $statusCounts[$pesanan->status] = ($statusCounts[$pesanan->status] ?? 0) + 1;
+            $status = (string) $pesanan->status;
+            $nominal = (int) $pesanan->total_harga;
+            $pcsPesanan = 0;
+            $diskonPesanan = 0;
+
             foreach ($pesanan->details as $detail) {
-                $totalQty += (int) $detail->kuantitas;
+                $qty = (int) $detail->kuantitas;
+                $pcsPesanan += $qty;
+                $diskonPesanan += max(0, (int) ($detail->diskon ?? 0) * $qty);
+
+                if (in_array($status, ['Selesai', 'Pending'], true)) {
+                    $ukuran = $detail->barangUkuran;
+                    $barang = $ukuran?->barang;
+                    $itemKey = (string) ($detail->barang_ukuran_id ?? $detail->id);
+
+                    if (! isset($itemMap[$itemKey])) {
+                        $itemMap[$itemKey] = [
+                            'kode_sku' => (string) ($ukuran->kode_sku ?? '-'),
+                            'nama_barang' => (string) ($barang->nama_barang ?? '-'),
+                            'unit' => (string) ($barang->unit ?? '-'),
+                            'ukuran' => (string) ($ukuran->ukuran ?? '-'),
+                            'qty_lunas' => 0,
+                            'qty_pending' => 0,
+                            'nominal_lunas' => 0,
+                        ];
+                    }
+
+                    if ($status === 'Selesai') {
+                        $itemMap[$itemKey]['qty_lunas'] += $qty;
+                        $itemMap[$itemKey]['nominal_lunas'] += (int) $detail->subtotal;
+                    } else {
+                        $itemMap[$itemKey]['qty_pending'] += $qty;
+                    }
+                }
+            }
+
+            if (! isset($statusStats[$status])) {
+                $statusStats[$status] = ['count' => 0, 'pcs' => 0, 'nominal' => 0];
+            }
+
+            $statusStats[$status]['count']++;
+            $statusStats[$status]['pcs'] += $pcsPesanan;
+            $statusStats[$status]['nominal'] += $nominal;
+
+            if ($status === 'Selesai') {
+                $totalDiskonLunas += $diskonPesanan;
+            }
+            if ($status !== 'Gagal') {
+                $totalPcsAktif += $pcsPesanan;
+            }
+
+            $petugasId = (int) ($pesanan->user_id ?? 0);
+            $petugasNama = trim((string) ($pesanan->user?->name ?? ''));
+            if ($petugasNama === '') {
+                $petugasNama = 'Petugas #'.($petugasId > 0 ? $petugasId : '-');
+            }
+
+            if (! isset($kasirMap[$petugasId])) {
+                $kasirMap[$petugasId] = [
+                    'user_id' => $petugasId,
+                    'nama' => $petugasNama,
+                    'count_selesai' => 0,
+                    'count_pending' => 0,
+                    'count_total' => 0,
+                    'pcs_aktif' => 0,
+                    'omzet_lunas' => 0,
+                    'nominal_pending' => 0,
+                ];
+            }
+
+            $kasirMap[$petugasId]['count_total']++;
+            if ($status !== 'Gagal') {
+                $kasirMap[$petugasId]['pcs_aktif'] += $pcsPesanan;
+            }
+            if ($status === 'Selesai') {
+                $kasirMap[$petugasId]['count_selesai']++;
+                $kasirMap[$petugasId]['omzet_lunas'] += $nominal;
+            } elseif ($status === 'Pending') {
+                $kasirMap[$petugasId]['count_pending']++;
+                $kasirMap[$petugasId]['nominal_pending'] += $nominal;
             }
         }
 
-        $filterInfo = [];
-        if (in_array($status, Pesanan::STATUSES, true)) {
-            $filterInfo['Status'] = $status;
-        }
-        if ($search !== '') {
-            $filterInfo['Pencarian'] = $search;
+        $kasirBreakdown = collect($kasirMap)
+            ->sortByDesc('omzet_lunas')
+            ->values();
+
+        $itemSummary = collect($itemMap)
+            ->sortBy([
+                ['qty_lunas', 'desc'],
+                ['nama_barang', 'asc'],
+            ])
+            ->values();
+
+        $dariCarbon = Carbon::parse($dari);
+        $sampaiCarbon = Carbon::parse($sampai);
+        $periodeLabel = $dari === $sampai
+            ? $dariCarbon->translatedFormat('d M Y')
+            : $dariCarbon->translatedFormat('d M Y').' s/d '.$sampaiCarbon->translatedFormat('d M Y');
+
+        $petugasLabel = 'Semua Kasir';
+        if ($userId > 0) {
+            $selectedKasir = User::query()->select(['id', 'name'])->find($userId);
+            $petugasLabel = $selectedKasir?->name
+                ?? ($kasirBreakdown->first()['nama'] ?? 'Kasir #'.$userId);
         }
 
+        $filterInfo = [
+            'Periode' => $periodeLabel,
+            'Kasir' => $petugasLabel,
+        ];
+
+        $omzetLunas = (int) ($statusStats['Selesai']['nominal'] ?? 0);
+        $nominalPending = (int) ($statusStats['Pending']['nominal'] ?? 0);
+        $nominalRetur = (int) ($statusStats['Retur']['nominal'] ?? 0);
+        $nominalGagal = (int) ($statusStats['Gagal']['nominal'] ?? 0);
+
+        $estimatedHeightMm = 158.0
+            + (max(1, $kasirBreakdown->count()) * 11.5)
+            + 26.0;
+        $receiptHeightMm = max(175.0, min(900.0, round($estimatedHeightMm, 1)));
+
         return [
+            'dari' => $dari,
+            'sampai' => $sampai,
+            'user_id' => $userId > 0 ? $userId : null,
+            'periodeLabel' => $periodeLabel,
+            'petugasLabel' => $petugasLabel,
             'pesanans' => $pesanans,
+            'statusStats' => $statusStats,
+            'kasirBreakdown' => $kasirBreakdown,
+            'itemSummary' => $itemSummary,
             'summary' => [
                 'total_transaksi' => $pesanans->count(),
-                'total_qty' => $totalQty,
-                'total_omzet' => $totalOmzet,
-                'status_counts' => $statusCounts,
+                'transaksi_lunas' => (int) ($statusStats['Selesai']['count'] ?? 0),
+                'transaksi_pending' => (int) ($statusStats['Pending']['count'] ?? 0),
+                'transaksi_retur' => (int) ($statusStats['Retur']['count'] ?? 0),
+                'transaksi_gagal' => (int) ($statusStats['Gagal']['count'] ?? 0),
+                'total_pcs_aktif' => $totalPcsAktif,
+                'total_diskon_lunas' => $totalDiskonLunas,
+                'omzet_lunas' => $omzetLunas,
+                'nominal_pending' => $nominalPending,
+                'nominal_retur' => $nominalRetur,
+                'nominal_gagal' => $nominalGagal,
+                'proyeksi_total' => $omzetLunas + $nominalPending,
             ],
             'filterInfo' => $filterInfo,
+            'format' => $format,
+            'dompdfPaper' => $format === 'a4' ? 'a4' : SeragamPdf::mmPaper(80.0, $receiptHeightMm),
+            'dompdfOrientation' => 'portrait',
         ];
+    }
+
+    /**
+     * @return array{0: ?string, 1: ?string}
+     */
+    private function normalizeDateRange(mixed $rawDari, mixed $rawSampai): array
+    {
+        $dari = $this->parseIsoDate($rawDari);
+        $sampai = $this->parseIsoDate($rawSampai);
+
+        if ($dari !== null && $sampai !== null && $dari > $sampai) {
+            return [$sampai, $dari];
+        }
+
+        return [$dari, $sampai];
+    }
+
+    private function parseIsoDate(mixed $raw): ?string
+    {
+        if (! is_string($raw)) {
+            return null;
+        }
+        $trimmed = trim($raw);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        try {
+            return Carbon::createFromFormat('Y-m-d', $trimmed)?->toDateString();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     public function loadPesananStruk(Pesanan $pesanan): Pesanan

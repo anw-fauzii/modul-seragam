@@ -22,6 +22,16 @@
     ]);
 @endphp
 
+@if (! $isEdit)
+    <x-seragam.barcode-scanner
+        id="returFormReceiptScanner"
+        label="Scan Barcode Struk Pembeli"
+        placeholder="Scan barcode invoice pada struk (misal INV-241128001) untuk memilih pesanan otomatis..."
+        hint="Otomatis memilih pesanan dan mengisi daftar item seragam yang bisa diretur."
+        button-label="Pilih"
+    />
+@endif
+
 <div class="row">
     <div class="col-md-12">
         <div class="position-relative form-group">
@@ -113,12 +123,43 @@
 
 @section('js')
     <x-seragam.searchable-select-script />
+    <x-seragam.barcode-scanner-script />
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const pesananCatalog = @js($pesananCatalog);
             const pesananSelect = document.getElementById('pesanan_id');
             const tbody = document.getElementById('returItemsBody');
             const addBtn = document.getElementById('addReturItemBtn');
+
+            if (document.getElementById('returFormReceiptScanner') && typeof window.initSeragamBarcodeScanner === 'function') {
+                window.initSeragamBarcodeScanner('returFormReceiptScanner', {
+                    onScan: (rawCode) => {
+                        const code = rawCode.trim();
+                        const upper = code.toUpperCase();
+                        const optionValues = Array.from(pesananSelect.options).map((opt) => opt.value).filter(Boolean);
+                        const matchedId = optionValues.find((val) => val === code || val.toUpperCase() === upper)
+                            || (code.length >= 5 ? optionValues.find((val) => val.toUpperCase().endsWith(upper)) : null);
+
+                        if (!matchedId) {
+                            return {
+                                ok: false,
+                                level: 'warning',
+                                message: `Pesanan "${code}" tidak ditemukan atau berstatus Gagal.`,
+                            };
+                        }
+
+                        pesananSelect.value = matchedId;
+                        pesananSelect.dispatchEvent(new Event('searchable-select:refresh'));
+                        pesananSelect.dispatchEvent(new Event('change'));
+
+                        return {
+                            ok: true,
+                            level: 'success',
+                            message: `Pesanan ${matchedId} dipilih. Silakan pilih item & pengganti di bawah.`,
+                        };
+                    },
+                });
+            }
 
             const populateDetailSelect = (selectEl, selectedVal = '') => {
                 const options = pesananCatalog[pesananSelect.value] || [];

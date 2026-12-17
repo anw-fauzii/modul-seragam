@@ -13,6 +13,20 @@
             :back-route="route('admin.seragam.pesanan.index')"
         >
             <x-slot:actions>
+                @can('update', $pesanan)
+                    @if ($pesanan->status === 'Pending')
+                        <form id="showLunasiForm" action="{{ route('admin.seragam.pesanan.lunasi', $pesanan) }}" method="POST" class="d-inline">
+                            @csrf
+                            @method('PATCH')
+                            <input type="hidden" name="print_struk" id="showLunasiPrintInput" value="0">
+                            <button type="button" id="showLunasiBtn"
+                                class="btn btn-success shadow-sm" style="border-radius: 8px;"
+                                title="Tandai pesanan Pending ini sudah dibayar / lunas">
+                                <i class="fa fa-check-circle mr-1"></i> Tandai Lunas
+                            </button>
+                        </form>
+                    @endif
+                @endcan
                 <button type="button" id="printStrukNowBtn"
                     class="btn btn-primary shadow-sm" style="border-radius: 8px;"
                     title="Langsung cetak struk thermal 80mm (Iware C-80BT)">
@@ -175,6 +189,44 @@
             };
 
             printBtn?.addEventListener('click', triggerStrukPrint);
+
+            const showLunasiBtn = document.getElementById('showLunasiBtn');
+            const showLunasiForm = document.getElementById('showLunasiForm');
+            const showLunasiPrintInput = document.getElementById('showLunasiPrintInput');
+
+            showLunasiBtn?.addEventListener('click', async () => {
+                if (!showLunasiForm) return;
+                if (typeof window.Swal !== 'function') {
+                    if (showLunasiPrintInput) showLunasiPrintInput.value = '1';
+                    showLunasiForm.submit();
+                    return;
+                }
+
+                const result = await Swal.fire({
+                    title: 'Pelunasan Pesanan',
+                    html: `
+                        <div class="text-left" style="font-size: 0.9rem;">
+                            <p class="mb-2">Tandai pesanan <strong>{{ e($pesanan->id) }}</strong> sebesar <strong>Rp {{ number_format($pesanan->total_harga, 0, ',', '.') }}</strong> sebagai <strong>Selesai / Lunas</strong>?</p>
+                            <div class="small text-muted">Stok tidak dipotong ulang karena sudah berkurang saat transaksi dibuat.</div>
+                        </div>
+                    `,
+                    icon: 'question',
+                    showCancelButton: true,
+                    showDenyButton: true,
+                    confirmButtonText: '<i class="fa fa-print mr-1"></i> Lunasi &amp; Cetak Struk 80mm',
+                    denyButtonText: '<i class="fa fa-check mr-1"></i> Lunasi Saja',
+                    cancelButtonText: 'Batal',
+                    confirmButtonColor: '#ea580c',
+                    denyButtonColor: '#059669',
+                });
+
+                if (result.isConfirmed || result.isDenied) {
+                    if (showLunasiPrintInput) {
+                        showLunasiPrintInput.value = result.isConfirmed ? '1' : '0';
+                    }
+                    showLunasiForm.submit();
+                }
+            });
 
             @if (session('auto_print_struk'))
                 setTimeout(triggerStrukPrint, 250);
